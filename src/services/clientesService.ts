@@ -31,6 +31,8 @@ export interface Cliente {
   telefonoContacto: string;
   personaContacto: string;
   emailFacturacion: string;
+  porcentajeTab: number | string;
+  porcentaje241: number | string;
   fechaCreacion?: string;
   fechaActualizacion?: string;
   _count?: {
@@ -54,6 +56,8 @@ export interface CreateClienteDto {
   telefonoContacto: string;
   personaContacto: string;
   emailFacturacion: string;
+  porcentajeTab?: number;
+  porcentaje241?: number;
 }
 
 export interface UpdateClienteDto {
@@ -64,6 +68,8 @@ export interface UpdateClienteDto {
   telefonoContacto?: string;
   personaContacto?: string;
   emailFacturacion?: string;
+  porcentajeTab?: number;
+  porcentaje241?: number;
 }
 
 // Infiere las iniciales para el avatar tipo insignia (POL, HNZ, SID, MNC, QMP, CAP, etc.)

@@ -74,6 +74,13 @@ export const nominasProcesosService = {
     return data;
   },
 
+  async listarTasasBcv(): Promise<TasaBcvResponse[]> {
+    const { data } = await api.get<TasaBcvResponse[]>(
+      '/nominas-procesos/tasas-bcv',
+    );
+    return data;
+  },
+
   async listar(params?: {
     idCodnomina?: string;
     soloAbiertos?: boolean;

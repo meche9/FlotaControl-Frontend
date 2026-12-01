@@ -306,6 +306,145 @@ export default function AsignacionRecursos() {
     const [guardandoRetorno, setGuardandoRetorno] = useState<boolean>(false);
     const [errorRetorno, setErrorRetorno] = useState<string | null>(null);
 
+    // Helper: normalizar código o nombre de punto para comparar equivalencias (ej. C054-P vs C054 / CD ARAGUA vs CD Aragua)
+    const normalizarTextoPunto = (str?: string | null) =>
+        (str || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+    const normalizarCodigoPunto = (cod?: string | null) =>
+        (cod || '').trim().toUpperCase().replace(/-[A-Z0-9]+$/, '');
+
+    const puntosSonEquivalentes = (
+        idA?: string | null,
+        codA?: string | null,
+        nomA?: string | null,
+        idB?: string | null,
+        codB?: string | null,
+        nomB?: string | null
+    ): boolean => {
+        if (idA && idB && idA === idB) return true;
+        const cA = (codA || '').trim().toUpperCase();
+        const cB = (codB || '').trim().toUpperCase();
+        if (cA && cB && (cA === cB || normalizarCodigoPunto(cA) === normalizarCodigoPunto(cB))) {
+            return true;
+        }
+        const nA = normalizarTextoPunto(nomA);
+        const nB = normalizarTextoPunto(nomB);
+        if (nA && nB && (nA === nB || nA.includes(nB) || nB.includes(nA))) {
+            return true;
+        }
+        return false;
+    };
+
+    // Helper: resuelve la ruta que corresponde exactamente al origen y destino del viaje
+    const resolverRutaDeViaje = (
+        params: {
+            idRuta?: string | null;
+            idCliente?: string | null;
+            idPuntoOrigen?: string | null;
+            origenCodigo?: string | null;
+            origenNombre?: string | null;
+            idPuntoDestino?: string | null;
+            destinoCodigo?: string | null;
+            destinoNombre?: string | null;
+            esRetorno?: boolean;
+            rutaRelacion?: any;
+        },
+        listaRutas: Ruta[] = rutasCatalogo
+    ): Ruta | null => {
+        const {
+            idRuta,
+            idCliente,
+            idPuntoOrigen,
+            origenCodigo,
+            origenNombre,
+            idPuntoDestino,
+            destinoCodigo,
+            destinoNombre,
+            esRetorno,
+            rutaRelacion,
+        } = params;
+
+        const coincideDirecta = (r: any) =>
+            r &&
+            puntosSonEquivalentes(
+                idPuntoOrigen,
+                origenCodigo,
+                origenNombre,
+                r.idPuntoOrigen,
+                r.puntoOrigen?.codigoPuntoc,
+                r.puntoOrigen?.nombreSede
+            ) &&
+            puntosSonEquivalentes(
+                idPuntoDestino,
+                destinoCodigo,
+                destinoNombre,
+                r.idPuntoDestino,
+                r.puntoDestino?.codigoPuntoc,
+                r.puntoDestino?.nombreSede
+            );
+
+        const coincideInversa = (r: any) =>
+            Boolean(esRetorno) &&
+            r &&
+            puntosSonEquivalentes(
+                idPuntoDestino,
+                destinoCodigo,
+                destinoNombre,
+                r.idPuntoOrigen,
+                r.puntoOrigen?.codigoPuntoc,
+                r.puntoOrigen?.nombreSede
+            ) &&
+            puntosSonEquivalentes(
+                idPuntoOrigen,
+                origenCodigo,
+                origenNombre,
+                r.idPuntoDestino,
+                r.puntoDestino?.codigoPuntoc,
+                r.puntoDestino?.nombreSede
+            );
+
+        // 1. Coincidencia exacta por UUID de puntos (origen -> destino)
+        const exactaUuid = listaRutas.find(
+            (r) => idPuntoOrigen && idPuntoDestino && r.idPuntoOrigen === idPuntoOrigen && r.idPuntoDestino === idPuntoDestino
+        );
+        if (exactaUuid) return exactaUuid;
+
+        // 2. Si es retorno, coincidencia exacta inversa por UUID (destino -> origen)
+        if (esRetorno && idPuntoOrigen && idPuntoDestino) {
+            const inversaUuid = listaRutas.find(
+                (r) => r.idPuntoOrigen === idPuntoDestino && r.idPuntoDestino === idPuntoOrigen
+            );
+            if (inversaUuid) return inversaUuid;
+        }
+
+        // 3. Verificar si la ruta actualmente asignada (por idRuta o relación) sí corresponde a los puntos de origen y destino
+        const rutaPorId = idRuta ? listaRutas.find((r) => r.idRuta === idRuta) || rutaRelacion : rutaRelacion;
+        if (rutaPorId && (coincideDirecta(rutaPorId) || coincideInversa(rutaPorId))) {
+            return rutaPorId;
+        }
+
+        // 4. Buscar en el catálogo por equivalencia de código o nombre de sede (priorizando mismo cliente)
+        const equivalenteCliente =
+            (idCliente ? listaRutas.find((r) => r.idCliente === idCliente && coincideDirecta(r)) : null) ||
+            listaRutas.find((r) => coincideDirecta(r));
+        if (equivalenteCliente) return equivalenteCliente;
+
+        if (esRetorno) {
+            const equivalenteInversa =
+                (idCliente ? listaRutas.find((r) => r.idCliente === idCliente && coincideInversa(r)) : null) ||
+                listaRutas.find((r) => coincideInversa(r));
+            if (equivalenteInversa) return equivalenteInversa;
+        }
+
+        return null;
+    };
+
     // Helper: dado que la plancha va de Origen B -> Destino C,
     // busca en la tabla rutas la ruta inversa registrada (Origen C -> Destino B)
     const buscarRutaContraria = (
@@ -533,9 +672,25 @@ export default function AsignacionRecursos() {
                     ? `${g.conductor.nombres || ''} ${g.conductor.apellidos || ''}`.trim()
                     : 'Sin conductor asignado';
 
+                const rutaResuelta = resolverRutaDeViaje(
+                    {
+                        idRuta: g.idRuta,
+                        idCliente: g.idCliente || g.cliente?.idCliente,
+                        idPuntoOrigen: g.idPuntoOrigen,
+                        origenCodigo: g.puntoOrigen?.codigoPuntoc,
+                        origenNombre: g.puntoOrigen?.nombreSede,
+                        idPuntoDestino: g.idPuntoDestino,
+                        destinoCodigo: g.puntoDestino?.codigoPuntoc,
+                        destinoNombre: g.puntoDestino?.nombreSede,
+                        esRetorno: esRet,
+                        rutaRelacion: (g as any).ruta,
+                    },
+                    rts || []
+                );
+
                 const fleteBaseReal = g.montoFleteCliente !== null && g.montoFleteCliente !== undefined
                     ? Number(g.montoFleteCliente)
-                    : Number((g as any).ruta?.montoTarifa || 0);
+                    : Number(rutaResuelta?.montoTarifa ?? (g as any).ruta?.montoTarifa ?? 0);
 
                 const anticipoReal = g.montoAnticipoConductor !== null && g.montoAnticipoConductor !== undefined
                     ? Number(g.montoAnticipoConductor)
@@ -544,6 +699,17 @@ export default function AsignacionRecursos() {
                 const gasoilReal = g.montoGasoil !== null && g.montoGasoil !== undefined
                     ? Number(g.montoGasoil)
                     : 0;
+
+                const nombreRutaValidado =
+                    rutaResuelta?.nombreRuta ||
+                    `${g.puntoOrigen?.nombreSede || ''} — ${g.puntoDestino?.nombreSede || ''}`;
+
+                const distanciaResuelta =
+                    rutaResuelta?.distanciaKm !== undefined && rutaResuelta?.distanciaKm !== null
+                        ? Number(rutaResuelta.distanciaKm)
+                        : (g as any).ruta?.distanciaKm !== undefined && (g as any).ruta?.distanciaKm !== null
+                            ? Number((g as any).ruta.distanciaKm)
+                            : undefined;
 
                 return {
                     idOrden: g.idOrden,
@@ -561,12 +727,9 @@ export default function AsignacionRecursos() {
                     destinoCodigo: g.puntoDestino?.codigoPuntoc || '',
                     destinoNombre: g.puntoDestino?.nombreSede || '',
                     idPuntoDestino: g.idPuntoDestino,
-                    idRuta: g.idRuta,
-                    nombreRuta: (g as any).ruta?.nombreRuta || `${g.puntoOrigen?.nombreSede || ''} — ${g.puntoDestino?.nombreSede || ''}`,
-                    distanciaKm:
-                        (g as any).ruta?.distanciaKm !== undefined && (g as any).ruta?.distanciaKm !== null
-                            ? Number((g as any).ruta.distanciaKm)
-                            : undefined,
+                    idRuta: rutaResuelta?.idRuta || g.idRuta,
+                    nombreRuta: nombreRutaValidado,
+                    distanciaKm: distanciaResuelta,
                     idCliente: g.idCliente || g.cliente?.idCliente || '',
                     clienteNombre: g.cliente?.nombreComercial || g.cliente?.razonSocial || '',
                     idVehiculoMotriz: g.idVehiculoMotriz,
@@ -839,7 +1002,31 @@ export default function AsignacionRecursos() {
     // MANEJO DE MODAL 1: GESTIÓN DE RECARGOS (RUTAS_RECARGOS / RECARGOS_GENERALES)
     // ==========================================================================
     const abrirModalRecargos = async (viaje: ViajeFleteItem) => {
-        setViajeSeleccionadoRecargos(viaje);
+        // Verificar que la ruta y su nombre correspondan exactamente al origen y destino del viaje
+        const rutaCorrespondiente = resolverRutaDeViaje(
+            {
+                idRuta: viaje.idRuta,
+                idCliente: viaje.idCliente,
+                idPuntoOrigen: viaje.idPuntoOrigen,
+                origenCodigo: viaje.origenCodigo,
+                origenNombre: viaje.origenNombre,
+                idPuntoDestino: viaje.idPuntoDestino,
+                destinoCodigo: viaje.destinoCodigo,
+                destinoNombre: viaje.destinoNombre,
+                esRetorno: viaje.esRetorno,
+            },
+            rutasCatalogo
+        );
+
+        const viajeNormalizado: ViajeFleteItem = {
+            ...viaje,
+            idRuta: rutaCorrespondiente?.idRuta || viaje.idRuta,
+            nombreRuta:
+                rutaCorrespondiente?.nombreRuta ||
+                `${viaje.origenNombre || ''} — ${viaje.destinoNombre || ''}`,
+        };
+
+        setViajeSeleccionadoRecargos(viajeNormalizado);
         setRecargosFiltroTexto('');
         setModalRecargosAbierto(true);
         setRecargosModalLoading(true);
@@ -855,9 +1042,12 @@ export default function AsignacionRecursos() {
 
             const idsRutasCandidatas = Array.from(
                 new Set(
-                    [viaje.idRuta, rutaDirecta?.idRuta, rutaInversa?.idRuta].filter(
-                        (id): id is string => Boolean(id && !id.startsWith('ruta-mock'))
-                    )
+                    [
+                        rutaCorrespondiente?.idRuta,
+                        rutaDirecta?.idRuta,
+                        rutaInversa?.idRuta,
+                        viajeNormalizado.idRuta,
+                    ].filter((id): id is string => Boolean(id && !id.startsWith('ruta-mock')))
                 )
             );
 

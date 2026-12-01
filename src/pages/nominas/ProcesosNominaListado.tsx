@@ -33,10 +33,16 @@ import {
     programacionService,
     type GuiaProgramada,
 } from '../../services/programacionService';
+import {
+    rutasService,
+    type RecargoGeneral,
+} from '../../services/rutasService';
 import { getApiErrorMessage } from '../../services/api';
 
 interface OperadorLiquidacionDetalle {
     idConductor?: string;
+    fechaIngreso?: string | null;
+    fechaCreacion?: string | null;
     iniciales: string;
     nombre: string;
     cedula: string;
@@ -82,11 +88,29 @@ function convertirAUsd(monto: number | string | null | undefined, moneda: string
     return num;
 }
 
+function normalizarConceptoRecargo(texto?: string | null): string {
+    if (!texto) return '';
+    return texto
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
 function construirLiquidacionDesdeViajes(
     guias: GuiaProgramada[],
     deduccionesBd: NominaDeduccionItem[],
     tasaBcv: number,
+    recargosGenerales: RecargoGeneral[] = [],
 ): OperadorLiquidacionDetalle[] {
+    const generalPorId = new Map<string, RecargoGeneral>();
+    const generalPorConcepto = new Map<string, RecargoGeneral>();
+    for (const rg of recargosGenerales) {
+        if (rg.idRecargo) generalPorId.set(rg.idRecargo, rg);
+        const norm = normalizarConceptoRecargo(rg.concepto);
+        if (norm) generalPorConcepto.set(norm, rg);
+    }
     // Filtrar viajes con conductor asignado y no cancelados
     const guiasValidas = guias.filter(
         (g) =>
@@ -111,6 +135,8 @@ function construirLiquidacionDesdeViajes(
         string,
         {
             idConductor: string;
+            fechaIngreso: string | null;
+            fechaCreacion: string | null;
             nombre: string;
             iniciales: string;
             cedula: string;
@@ -135,6 +161,10 @@ function construirLiquidacionDesdeViajes(
             ? obtenerInicialesConductor(cond.nombres, cond.apellidos)
             : obtenerInicialesConductor(nombreCompleto, '');
         const cedula = cond?.cedulaIdentidad?.trim() || 'S/C';
+        const fechaIngreso =
+            cond?.fechaIngreso ?? (cond as any)?.fecha_ingreso ?? null;
+        const fechaCreacion =
+            cond?.fechaCreacion ?? (cond as any)?.fecha_creacion ?? null;
 
         const veh = g.vehiculoMotriz || cond?.vehiculoHabitual;
         const chuto = veh
@@ -143,6 +173,8 @@ function construirLiquidacionDesdeViajes(
 
         const actual = agrupado.get(idCond) ?? {
             idConductor: idCond,
+            fechaIngreso,
+            fechaCreacion,
             nombre: nombreCompleto,
             iniciales,
             cedula,
@@ -155,6 +187,13 @@ function construirLiquidacionDesdeViajes(
             otrosUsd: 0,
             todosEntregados: true,
         };
+
+        if (!actual.fechaIngreso && fechaIngreso) {
+            actual.fechaIngreso = fechaIngreso;
+        }
+        if (!actual.fechaCreacion && fechaCreacion) {
+            actual.fechaCreacion = fechaCreacion;
+        }
 
         actual.viajes += 1;
         if (actual.chuto === 'SIN UNIDAD' && chuto !== 'SIN UNIDAD') {
@@ -183,12 +222,23 @@ function construirLiquidacionDesdeViajes(
         const recargosViaje = g.guiasViajesRecargos ?? [];
         for (const rec of recargosViaje) {
             if (rec.estado === 'Rechazado') continue;
-            const concepto = (
-                rec.recargo?.concepto ||
+            const conceptoRuta = rec.recargo?.concepto?.trim() || '';
+            const conceptoNormRuta = normalizarConceptoRecargo(conceptoRuta);
+            const rgMatch =
+                (rec.idRecargo ? generalPorId.get(rec.idRecargo) : undefined) ||
+                (conceptoNormRuta ? generalPorConcepto.get(conceptoNormRuta) : undefined);
+
+            const concepto = normalizarConceptoRecargo(
+                rgMatch?.concepto ||
+                conceptoRuta ||
                 rec.observaciones ||
-                ''
-            ).toLowerCase();
-            const monedaRec = (rec.recargo?.moneda || g.moneda || 'Bs').toUpperCase();
+                '',
+            );
+            const monedaRec = (
+                rgMatch?.moneda ||
+                rec.recargo?.moneda ||
+                'Bs'
+            ).toUpperCase();
             const montoNum = Number(rec.monto) || 0;
             const montoRecBs =
                 monedaRec === 'USD' ? montoNum * tasaBcv : montoNum;
@@ -248,6 +298,8 @@ function construirLiquidacionDesdeViajes(
 
             return {
                 idConductor: item.idConductor,
+                fechaIngreso: item.fechaIngreso,
+                fechaCreacion: item.fechaCreacion,
                 iniciales: item.iniciales,
                 nombre: item.nombre,
                 cedula: item.cedula,
@@ -268,7 +320,23 @@ function construirLiquidacionDesdeViajes(
                 estatus: 'LISTO',
             };
         })
-        .sort((a, b) => b.totalFletesUsd - a.totalFletesUsd);
+        .sort((a, b) => {
+            const parseTimestamp = (fecha?: string | null) => {
+                if (!fecha) return Number.MAX_SAFE_INTEGER;
+                const ts = new Date(fecha).getTime();
+                return Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts;
+            };
+
+            const ingA = parseTimestamp(a.fechaIngreso);
+            const ingB = parseTimestamp(b.fechaIngreso);
+            if (ingA !== ingB) return ingA - ingB;
+
+            const creA = parseTimestamp(a.fechaCreacion);
+            const creB = parseTimestamp(b.fechaCreacion);
+            if (creA !== creB) return creA - creB;
+
+            return a.nombre.localeCompare(b.nombre);
+        });
 }
 
 interface ResumenProcesoVisual {
@@ -798,12 +866,16 @@ export default function ProcesosNominaListado() {
                 const fechaInicio = procesoActual.fechaInicioP.slice(0, 10);
                 const fechaFin = procesoActual.fechaFinP.slice(0, 10);
 
-                // 1. Consultar guías de viaje del período del proceso de nómina
-                let guias = await programacionService.getGuiasProgramadas({
-                    fechaInicio,
-                    fechaFin,
-                    estadoOrden: 'todos',
-                });
+                // 1. Consultar guías de viaje del período del proceso de nómina y catálogo de recargos_generales
+                const [guiasIniciales, catalogoRecargosGenerales] = await Promise.all([
+                    programacionService.getGuiasProgramadas({
+                        fechaInicio,
+                        fechaFin,
+                        estadoOrden: 'todos',
+                    }),
+                    rutasService.getRecargosGenerales().catch(() => [] as RecargoGeneral[]),
+                ]);
+                let guias = guiasIniciales;
 
                 // 2. Si no hay viajes en el rango exacto del proceso, consultar todos los viajes con conductor en BD
                 const conConductorEnRango = (guias || []).filter(
@@ -831,6 +903,7 @@ export default function ProcesosNominaListado() {
                     guias || [],
                     deduccionesNomina,
                     tasaBcvActual,
+                    catalogoRecargosGenerales,
                 );
 
                 setOperadoresRealesBd(liquidacionReal);

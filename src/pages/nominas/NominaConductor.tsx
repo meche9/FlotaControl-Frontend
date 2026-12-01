@@ -31,7 +31,16 @@ import {
 import {
     nominasProcesosService,
     type NominaProceso,
+    type TasaBcvResponse,
 } from '../../services/nominasProcesosService';
+import {
+    rutasService,
+    type RecargoGeneral,
+} from '../../services/rutasService';
+import {
+    clientesService,
+    type Cliente,
+} from '../../services/clientesService';
 
 export interface RegistroLiquidacionViaje {
     id: string;
@@ -43,11 +52,25 @@ export interface RegistroLiquidacionViaje {
     esEspecial?: boolean;
     nroTransporte: string;
     origenDestino: string;
+    clienteNombre?: string;
+    porcentajeTab?: number;
+    porcentaje241?: number;
+    montoFleteCliente?: number;
+    monedaFleteCliente?: string;
+    tasaCalculoFlete?: number;
+    estaFacturado?: boolean;
+    fechaFacturacion?: string | null;
     tieneIconoBarco?: boolean;
     viaticos: number;
     caletas: number;
     peajes: number;
     gExtras: number;
+    detalleRecargos?: {
+        viaticos: string[];
+        caletas: string[];
+        peajes: string[];
+        gExtras: string[];
+    };
     anticipo: number;
     tabuladorBase: number;
     art241Lottt: number;
@@ -76,6 +99,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '703826329',
         origenDestino: 'ALIM.VALENCIA',
+        montoFleteCliente: 1945.0,
+        monedaFleteCliente: 'USD',
         viaticos: 8000,
         caletas: 0,
         peajes: 0,
@@ -92,6 +117,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'PLANCHA',
         nroTransporte: '30131548',
         origenDestino: 'VALENCIA.CDA',
+        montoFleteCliente: 3480.0,
+        monedaFleteCliente: 'USD',
         viaticos: 0,
         caletas: 0,
         peajes: 0,
@@ -107,6 +134,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '703826635',
         origenDestino: 'CDA.YAGUARA',
+        montoFleteCliente: 4455.0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -123,6 +152,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'PLANCHA',
         nroTransporte: '30131951',
         origenDestino: 'YAGUARA.TURM',
+        montoFleteCliente: 3974.0,
+        monedaFleteCliente: 'USD',
         viaticos: 0,
         caletas: 0,
         peajes: 0,
@@ -138,6 +169,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '703826912',
         origenDestino: 'TURM.CDA',
+        montoFleteCliente: 2784.0,
+        monedaFleteCliente: 'USD',
         viaticos: 8000,
         caletas: 0,
         peajes: 0,
@@ -153,6 +186,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '703826647',
         origenDestino: 'CDA.YAGUARA',
+        montoFleteCliente: 4496.0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -169,6 +204,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'PLANCHA',
         nroTransporte: '30132522',
         origenDestino: 'YAGUARA.LIMP',
+        montoFleteCliente: 4436.0,
+        monedaFleteCliente: 'USD',
         viaticos: 0,
         caletas: 0,
         peajes: 0,
@@ -185,6 +222,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         esEspecial: true,
         nroTransporte: '703826357',
         origenDestino: 'LIMP.PORLAMAR',
+        montoFleteCliente: 27400.0,
+        monedaFleteCliente: 'USD',
         tieneIconoBarco: true,
         viaticos: 182000,
         caletas: 0,
@@ -202,6 +241,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'PLANCHA',
         nroTransporte: '30133773',
         origenDestino: 'PORLAMAR.LIMP',
+        montoFleteCliente: 0,
+        monedaFleteCliente: 'USD',
         viaticos: 0,
         caletas: 0,
         peajes: 0,
@@ -217,6 +258,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '703829494',
         origenDestino: 'LIMP.YAGUARA',
+        montoFleteCliente: 4436.0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -233,6 +276,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'PLANCHA',
         nroTransporte: '30134839',
         origenDestino: 'YAGUARA.LIMP',
+        montoFleteCliente: 0,
+        monedaFleteCliente: 'USD',
         viaticos: 0,
         caletas: 0,
         peajes: 0,
@@ -248,6 +293,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '9321114475',
         origenDestino: 'TURM.CTE VAL',
+        montoFleteCliente: 0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -263,6 +310,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '9321114492',
         origenDestino: 'TURM.CTE CARACAS',
+        montoFleteCliente: 0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -278,6 +327,8 @@ const REGISTROS_DEMO_ROBERTO: RegistroLiquidacionViaje[] = [
         tipo: 'VIAJE',
         nroTransporte: '9983728296',
         origenDestino: 'CDA.CHIVACOA MP',
+        montoFleteCliente: 0,
+        monedaFleteCliente: 'USD',
         viaticos: 12000,
         caletas: 0,
         peajes: 0,
@@ -311,6 +362,12 @@ function formatearNumeroVe(valor: number, decimales = 2): string {
     });
 }
 
+function redondearEnteroArriba(valor: number): number {
+    if (!Number.isFinite(valor) || valor === 0) return 0;
+    const redondeado = Math.ceil(Number(valor.toFixed(6)));
+    return redondeado === 0 ? 0 : redondeado;
+}
+
 function formatearFechaIsoADdMmYyyy(iso: string): string {
     if (!iso) return '02/11/2026';
     const clean = iso.slice(0, 10);
@@ -331,6 +388,54 @@ function formatearRangoPeriodo(fechaInicio?: string, fechaFin?: string): string 
     const mes = MESES_CORTOS[(fin[1] || 11) - 1] || 'Nov';
     const anio = fin[0] || 2026;
     return `${diaIni} - ${diaFin} ${mes} ${anio}`;
+}
+
+function calcularDiasPeriodo(
+    fechaInicio?: string | null,
+    fechaFin?: string | null,
+): {
+    diasHabiles: number;
+    diasDescanso: number;
+    fechasDescansoUtc: Set<number>;
+} | null {
+    if (!fechaInicio || !fechaFin) return null;
+    const ini = fechaInicio.slice(0, 10).split('-').map(Number);
+    const fin = fechaFin.slice(0, 10).split('-').map(Number);
+    if (
+        ini.length < 3 ||
+        fin.length < 3 ||
+        ini.some(Number.isNaN) ||
+        fin.some(Number.isNaN)
+    ) {
+        return null;
+    }
+
+    const inicioUtc = Date.UTC(ini[0], ini[1] - 1, ini[2]);
+    const finUtc = Date.UTC(fin[0], fin[1] - 1, fin[2]);
+    if (finUtc < inicioUtc) {
+        return {
+            diasHabiles: 0,
+            diasDescanso: 0,
+            fechasDescansoUtc: new Set<number>(),
+        };
+    }
+
+    let diasHabiles = 0;
+    let diasDescanso = 0;
+    const fechasDescansoUtc = new Set<number>();
+    const cursor = new Date(inicioUtc);
+    while (cursor.getTime() <= finUtc) {
+        const diaSemana = cursor.getUTCDay(); // 0 = Dom, 1 = Lun ... 5 = Vie, 6 = Sab
+        if (diaSemana >= 1 && diaSemana <= 5) {
+            diasHabiles += 1;
+        } else {
+            diasDescanso += 1;
+            fechasDescansoUtc.add(cursor.getTime());
+        }
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    return { diasHabiles, diasDescanso, fechasDescansoUtc };
 }
 
 function parseFechaOrdenable(fechaStr: string, rawIso?: string): number {
@@ -560,10 +665,103 @@ function ordenarRegistrosPorFechaYTipo(
     return resultado;
 }
 
+function normalizarConceptoRecargo(texto?: string | null): string {
+    if (!texto) return '';
+    return texto
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function resolverTasaParaViaje(
+    g: GuiaProgramada,
+    tasaDiaActual: number,
+    tasasPorFecha: Map<string, number>,
+    historialTasasOrdenado: Array<{ fechaIso: string; tasa: number }>,
+): { tasaCalculo: number; estaFacturado: boolean } {
+    const estadoFact = (g.estadoFacturacion || '')
+        .trim()
+        .toLowerCase()
+        .replace(/_/g, ' ');
+    const tieneFechaFacturacion = Boolean(
+        g.fechaFacturacion && String(g.fechaFacturacion).trim(),
+    );
+    const estaFacturado =
+        estadoFact === 'facturado' ||
+        estadoFact === 'cobrado' ||
+        (tieneFechaFacturacion && estadoFact !== 'sin facturar');
+
+    if (!estaFacturado || !tieneFechaFacturacion) {
+        return { tasaCalculo: tasaDiaActual, estaFacturado: false };
+    }
+
+    const fechaFactIso = String(g.fechaFacturacion).trim().slice(0, 10);
+    const tasaExacta = tasasPorFecha.get(fechaFactIso);
+    if (tasaExacta && tasaExacta > 0) {
+        return { tasaCalculo: tasaExacta, estaFacturado: true };
+    }
+
+    // Si en esa fecha exacta no hubo publicación BCV (ej. fin de semana/feriado), usar la tasa vigente inmediatamente anterior o igual a fechaFacturacion
+    const vigenteAnterior = historialTasasOrdenado.find(
+        (item) => item.fechaIso <= fechaFactIso && item.tasa > 0,
+    );
+    if (vigenteAnterior) {
+        return { tasaCalculo: vigenteAnterior.tasa, estaFacturado: true };
+    }
+
+    return { tasaCalculo: tasaDiaActual, estaFacturado: true };
+}
+
+function parsePorcentajeCliente(
+    valor: number | string | null | undefined,
+): number | null {
+    if (valor === null || valor === undefined || valor === '') return null;
+    const num = Number(valor);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
 function transformarGuiasARegistros(
     guias: GuiaProgramada[],
     tasaBcv: number,
+    recargosGenerales: RecargoGeneral[] = [],
+    historialTasasBcv: TasaBcvResponse[] = [],
+    clientes: Cliente[] = [],
 ): RegistroLiquidacionViaje[] {
+    const clientesPorId = new Map<string, Cliente>();
+    for (const cli of clientes) {
+        if (cli.idCliente) {
+            clientesPorId.set(cli.idCliente, cli);
+        }
+    }
+
+    const tasasPorFecha = new Map<string, number>();
+    const historialTasasOrdenado: Array<{ fechaIso: string; tasa: number }> = [];
+
+    for (const item of historialTasasBcv) {
+        const fechaIso = (item.fechaTasa || '').toString().trim().slice(0, 10);
+        const valorTasa = Number(item.tasa);
+        if (fechaIso && valorTasa > 0 && !tasasPorFecha.has(fechaIso)) {
+            tasasPorFecha.set(fechaIso, valorTasa);
+            historialTasasOrdenado.push({ fechaIso, tasa: valorTasa });
+        }
+    }
+    historialTasasOrdenado.sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
+
+    // Índices del catálogo recargos_generales por idRecargo y por concepto normalizado
+    const generalPorId = new Map<string, RecargoGeneral>();
+    const generalPorConcepto = new Map<string, RecargoGeneral>();
+    for (const rg of recargosGenerales) {
+        if (rg.idRecargo) {
+            generalPorId.set(rg.idRecargo, rg);
+        }
+        const norm = normalizarConceptoRecargo(rg.concepto);
+        if (norm) {
+            generalPorConcepto.set(norm, rg);
+        }
+    }
+
     const lista = guias.map((g, idx) => {
         const nro = (g.nroTransporte || `703826${300 + idx}`).trim();
         const obsRaw = g.observaciones || '';
@@ -615,53 +813,161 @@ function transformarGuiasARegistros(
 
         const anticipoBs = Number(g.montoAnticipoConductor) || 0;
 
-        let peajesBs = 0;
+        // BLOQUE 02: REEMBOLSOS & GASTOS OPERATIVOS
+        // Proviene exclusivamente de guias_viajes_recargos cruzado con recargos_generales / rutas_recargos
+        let viaticosBs = 0;
         let caletasBs = 0;
+        let peajesBs = 0;
         let extrasBs = 0;
+        const detalleRecargos = {
+            viaticos: [] as string[],
+            caletas: [] as string[],
+            peajes: [] as string[],
+            gExtras: [] as string[],
+        };
+
         for (const rec of g.guiasViajesRecargos ?? []) {
             if (rec.estado === 'Rechazado') continue;
-            const concepto = (
-                rec.recargo?.concepto ||
-                rec.observaciones ||
-                ''
-            ).toLowerCase();
+
+            const conceptoRuta = rec.recargo?.concepto?.trim() || '';
+            const conceptoNormRuta = normalizarConceptoRecargo(conceptoRuta);
+
+            // Buscar correspondencia en recargos_generales (por idRecargo, por concepto exacto o contenido en observaciones)
+            let rgMatch =
+                (rec.idRecargo ? generalPorId.get(rec.idRecargo) : undefined) ||
+                (conceptoNormRuta ? generalPorConcepto.get(conceptoNormRuta) : undefined);
+
+            if (!rgMatch && recargosGenerales.length > 0) {
+                const textoBusqueda = normalizarConceptoRecargo(
+                    conceptoRuta || rec.observaciones || '',
+                );
+                if (textoBusqueda) {
+                    rgMatch = recargosGenerales.find((rg) => {
+                        const rgNorm = normalizarConceptoRecargo(rg.concepto);
+                        return (
+                            Boolean(rgNorm) &&
+                            (textoBusqueda.includes(rgNorm) || rgNorm.includes(textoBusqueda))
+                        );
+                    });
+                }
+            }
+
+            const conceptoFinal =
+                rgMatch?.concepto ||
+                conceptoRuta ||
+                rec.observaciones?.trim() ||
+                'Recargo Operativo';
+            const conceptoNorm = normalizarConceptoRecargo(conceptoFinal);
+
+            // Usar la moneda del catálogo recargos_generales si existe coincidencia, o la del recargo de ruta (por defecto Bs)
             const monedaRec = (
+                rgMatch?.moneda ||
                 rec.recargo?.moneda ||
-                g.moneda ||
                 'Bs'
             ).toUpperCase();
             const montoNum = Number(rec.monto) || 0;
             const montoBs = monedaRec === 'USD' ? montoNum * tasaBcv : montoNum;
 
-            if (concepto.includes('peaje')) {
-                peajesBs += montoBs;
-            } else if (concepto.includes('caleta')) {
+            const etiquetaDetalle = `${conceptoFinal}: Bs. ${formatearNumeroVe(montoBs)}`;
+
+            if (conceptoNorm.includes('viatico')) {
+                viaticosBs += montoBs;
+                detalleRecargos.viaticos.push(etiquetaDetalle);
+            } else if (conceptoNorm.includes('caleta')) {
                 caletasBs += montoBs;
+                detalleRecargos.caletas.push(etiquetaDetalle);
+            } else if (conceptoNorm.includes('peaje')) {
+                peajesBs += montoBs;
+                detalleRecargos.peajes.push(etiquetaDetalle);
             } else {
                 extrasBs += montoBs;
+                detalleRecargos.gExtras.push(etiquetaDetalle);
             }
         }
 
-        const fleteRaw =
-            g.montoFleteCliente !== null &&
-                g.montoFleteCliente !== undefined &&
-                Number(g.montoFleteCliente) > 0
+        const montoFleteClienteBd =
+            g.montoFleteCliente !== null && g.montoFleteCliente !== undefined
                 ? Number(g.montoFleteCliente)
+                : 0;
+
+        const fleteRaw =
+            montoFleteClienteBd > 0
+                ? montoFleteClienteBd
                 : Number(g.ruta?.montoTarifa || 0);
         const monFlete = (
             g.moneda ||
             g.ruta?.moneda ||
             'USD'
         ).toUpperCase();
+
+        // Si el viaje está facturado tomar la tasa de la fecha de facturación; si no está facturado tomar la tasa del día actual
+        const { tasaCalculo: tasaFleteViaje, estaFacturado } =
+            resolverTasaParaViaje(
+                g,
+                tasaBcv,
+                tasasPorFecha,
+                historialTasasOrdenado,
+            );
+
         const fleteBsTotal =
-            monFlete === 'USD' ? fleteRaw * tasaBcv : fleteRaw;
+            monFlete === 'USD' ? fleteRaw * tasaFleteViaje : fleteRaw;
 
-        // Remuneración conductor (~11.5% flete total distribuido en Tabulador Base 60.87% y Art. 241 LOTTT 39.13%)
-        const totalFleteCond = Number((fleteBsTotal * 0.115).toFixed(2));
-        const tabuladorBase = Number((totalFleteCond * 0.6087).toFixed(2));
-        const art241Lottt = Number((totalFleteCond - tabuladorBase).toFixed(2));
+        // Buscar porcentaje_tab (TABULADOR BASE) y porcentaje_241 (ART. 241 LOTTT) en la tabla clientes según el cliente del viaje
+        const clienteTabla =
+            (g.idCliente ? clientesPorId.get(g.idCliente) : undefined) ||
+            (g.cliente?.idCliente
+                ? clientesPorId.get(g.cliente.idCliente)
+                : undefined);
 
-        const viaticos = esPlancha ? 0 : anticipoBs + extrasBs;
+        const clienteTablaRaw = clienteTabla as
+            | (Cliente & {
+                  porcentaje_tab?: number | string;
+                  porcentaje_241?: number | string;
+              })
+            | undefined;
+        const guiaClienteRaw = g.cliente as
+            | (NonNullable<GuiaProgramada['cliente']> & {
+                  porcentaje_tab?: number | string;
+                  porcentaje_241?: number | string;
+              })
+            | undefined;
+
+        const porcentajeTab =
+            parsePorcentajeCliente(
+                clienteTablaRaw?.porcentajeTab ??
+                    clienteTablaRaw?.porcentaje_tab,
+            ) ??
+            parsePorcentajeCliente(
+                guiaClienteRaw?.porcentajeTab ?? guiaClienteRaw?.porcentaje_tab,
+            ) ??
+            0;
+
+        const porcentaje241 =
+            parsePorcentajeCliente(
+                clienteTablaRaw?.porcentaje241 ??
+                    clienteTablaRaw?.porcentaje_241,
+            ) ??
+            parsePorcentajeCliente(
+                guiaClienteRaw?.porcentaje241 ?? guiaClienteRaw?.porcentaje_241,
+            ) ??
+            0;
+
+        const clienteNombre =
+            clienteTabla?.nombreComercial ||
+            clienteTabla?.razonSocial ||
+            g.cliente?.nombreComercial ||
+            g.cliente?.razonSocial ||
+            undefined;
+
+        const tabuladorBase = Number(
+            (fleteBsTotal * (porcentajeTab / 100)).toFixed(2),
+        );
+        const art241Lottt = Number(
+            (fleteBsTotal * (porcentaje241 / 100)).toFixed(2),
+        );
+        const totalFleteCond = Number(
+            (tabuladorBase + art241Lottt).toFixed(2),
+        );
 
         return {
             id: g.idOrden || `reg-${idx}`,
@@ -673,11 +979,20 @@ function transformarGuiasARegistros(
             esEspecial: tieneBarco,
             nroTransporte: nro,
             origenDestino,
+            clienteNombre,
+            porcentajeTab,
+            porcentaje241,
+            montoFleteCliente: montoFleteClienteBd,
+            monedaFleteCliente: monFlete,
+            tasaCalculoFlete: tasaFleteViaje,
+            estaFacturado,
+            fechaFacturacion: g.fechaFacturacion ?? null,
             tieneIconoBarco: tieneBarco,
-            viaticos,
+            viaticos: viaticosBs,
             caletas: caletasBs,
             peajes: peajesBs,
             gExtras: extrasBs,
+            detalleRecargos,
             anticipo: anticipoBs,
             tabuladorBase,
             art241Lottt,
@@ -707,6 +1022,7 @@ export default function NominaConductor() {
     const [registrosReales, setRegistrosReales] = useState<
         RegistroLiquidacionViaje[] | null
     >(null);
+    const [procesoBd, setProcesoBd] = useState<NominaProceso | null>(null);
     const [infoConductorBd, setInfoConductorBd] = useState<{
         nombre?: string;
         cedula?: string;
@@ -744,15 +1060,14 @@ export default function NominaConductor() {
         let cancelado = false;
 
         const cargarDatos = async () => {
+            let tasaDiaEfectiva = stateData?.tasaBcv || TASA_BCV_DEFECTO;
             try {
                 const tasaRes = await nominasProcesosService.obtenerTasaBcv();
-                if (
-                    !cancelado &&
-                    tasaRes &&
-                    Number(tasaRes.tasa) > 0 &&
-                    !stateData?.tasaBcv
-                ) {
-                    setTasaBcv(Number(tasaRes.tasa));
+                if (tasaRes && Number(tasaRes.tasa) > 0) {
+                    tasaDiaEfectiva = Number(tasaRes.tasa);
+                    if (!cancelado) {
+                        setTasaBcv(tasaDiaEfectiva);
+                    }
                 }
             } catch {
                 // Mantiene tasa por defecto
@@ -762,19 +1077,54 @@ export default function NominaConductor() {
 
             setCargando(true);
             try {
-                const fechaInicio = stateData?.proceso?.fechaInicioP?.slice(
-                    0,
-                    10,
-                );
-                const fechaFin = stateData?.proceso?.fechaFinP?.slice(0, 10);
+                let procesoResuelto: NominaProceso | null =
+                    stateData?.proceso ?? null;
+                if (!procesoResuelto) {
+                    try {
+                        const procesosAbiertos =
+                            await nominasProcesosService.listar({
+                                soloAbiertos: true,
+                            });
+                        procesoResuelto = procesosAbiertos?.[0] ?? null;
+                        if (!procesoResuelto) {
+                            const todosProcesos =
+                                await nominasProcesosService.listar();
+                            procesoResuelto = todosProcesos?.[0] ?? null;
+                        }
+                        if (!cancelado && procesoResuelto) {
+                            setProcesoBd(procesoResuelto);
+                        }
+                    } catch {
+                        // Sin proceso disponible en BD
+                    }
+                }
 
-                let guias = await programacionService.getGuiasProgramadas({
-                    ...(fechaInicio ? { fechaInicio } : {}),
-                    ...(fechaFin ? { fechaFin } : {}),
-                    estadoOrden: 'todos',
-                });
+                const fechaInicio = procesoResuelto?.fechaInicioP?.slice(0, 10);
+                const fechaFin = procesoResuelto?.fechaFinP?.slice(0, 10);
 
-                let guiasConductor = (guias || []).filter(
+                const [
+                    guiasIniciales,
+                    catalogoRecargosGenerales,
+                    historialTasasBcv,
+                    catalogoClientes,
+                ] = await Promise.all([
+                    programacionService.getGuiasProgramadas({
+                        ...(fechaInicio ? { fechaInicio } : {}),
+                        ...(fechaFin ? { fechaFin } : {}),
+                        estadoOrden: 'todos',
+                    }),
+                    rutasService
+                        .getRecargosGenerales()
+                        .catch(() => [] as RecargoGeneral[]),
+                    nominasProcesosService
+                        .listarTasasBcv()
+                        .catch(() => [] as TasaBcvResponse[]),
+                    clientesService
+                        .getClientes()
+                        .catch(() => [] as Cliente[]),
+                ]);
+
+                let guiasConductor = (guiasIniciales || []).filter(
                     (g) =>
                         g.idConductor === idConductorObjetivo &&
                         String(g.estadoOrden || '').toLowerCase() !==
@@ -816,7 +1166,10 @@ export default function NominaConductor() {
 
                     const registros = transformarGuiasARegistros(
                         guiasConductor,
-                        stateData?.tasaBcv || TASA_BCV_DEFECTO,
+                        tasaDiaEfectiva,
+                        catalogoRecargosGenerales,
+                        historialTasasBcv,
+                        catalogoClientes,
                     );
                     setRegistrosReales(registros);
                 }
@@ -976,6 +1329,40 @@ export default function NominaConductor() {
         );
     }, [esDemoRoberto, tabFiltro, busquedaRutaGuia, registrosFiltrados]);
 
+    const {
+        totalTabuladorColumna,
+        totalArt241Columna,
+        totalFleteColumna,
+    } = useMemo(() => {
+        const convertir = (montoBs: number): number =>
+            monedaVista === 'USD'
+                ? tasaBcv > 0
+                    ? montoBs / tasaBcv
+                    : montoBs
+                : montoBs;
+
+        return registrosFiltrados.reduce(
+            (acc, reg) => ({
+                totalTabuladorColumna:
+                    acc.totalTabuladorColumna +
+                    redondearEnteroArriba(convertir(reg.tabuladorBase)),
+                totalArt241Columna:
+                    acc.totalArt241Columna +
+                    redondearEnteroArriba(convertir(reg.art241Lottt)),
+                totalFleteColumna:
+                    acc.totalFleteColumna +
+                    redondearEnteroArriba(convertir(reg.totalFlete)),
+            }),
+            {
+                totalTabuladorColumna: 0,
+                totalArt241Columna: 0,
+                totalFleteColumna: 0,
+            },
+        );
+    }, [registrosFiltrados, monedaVista, tasaBcv]);
+
+    const procesoEfectivo = stateData?.proceso ?? procesoBd;
+
     // Cálculos de las 4 tarjetas inferiores
     const resumenInferior = useMemo(() => {
         if (esDemoRoberto) {
@@ -1003,17 +1390,46 @@ export default function NominaConductor() {
             };
         }
 
-        const diasTrabajadosRuta = Math.max(
-            1,
-            new Set(registrosBase.map((r) => r.fecha)).size,
+        const conteoPeriodo = calcularDiasPeriodo(
+            procesoEfectivo?.fechaInicioP,
+            procesoEfectivo?.fechaFinP,
         );
-        const diasDescansoFeriados = 4;
-        const descansosTrabajados = 0;
+        const diasDescansoFeriados =
+            conteoPeriodo !== null ? conteoPeriodo.diasDescanso : 4;
 
-        const totalFleteTabuladorBs = totalesTabla.tabuladorBase;
+        // Contar los días de descanso del período en los que el conductor realizó al menos un viaje
+        const fechasDescansoTrabajadas = new Set<number>();
+        for (const r of registrosBase) {
+            const fechaUtc = parseFechaOrdenable(
+                r.fecha,
+                r.fechaProgramadaCargaRaw,
+            );
+            if (!fechaUtc) continue;
+            if (conteoPeriodo !== null) {
+                if (conteoPeriodo.fechasDescansoUtc.has(fechaUtc)) {
+                    fechasDescansoTrabajadas.add(fechaUtc);
+                }
+            } else {
+                const diaSemana = new Date(fechaUtc).getUTCDay();
+                if (diaSemana === 0 || diaSemana === 6) {
+                    fechasDescansoTrabajadas.add(fechaUtc);
+                }
+            }
+        }
+        const descansosTrabajados = fechasDescansoTrabajadas.size;
+        const diasTrabajadosRuta =
+            conteoPeriodo !== null
+                ? conteoPeriodo.diasHabiles + descansosTrabajados
+                : Math.max(1, new Set(registrosBase.map((r) => r.fecha)).size);
+
+        const sumaTabuladorBaseBs = registrosFiltrados.reduce(
+            (acc, reg) => acc + redondearEnteroArriba(reg.tabuladorBase),
+            0,
+        );
+        const totalFleteTabuladorBs = sumaTabuladorBaseBs;
         const promedioSalarialDiarioBs =
             diasTrabajadosRuta > 0
-                ? totalFleteTabuladorBs / diasTrabajadosRuta
+                ? sumaTabuladorBaseBs / diasTrabajadosRuta
                 : 0;
         const promedioSalarialDiarioUsd =
             tasaBcv > 0 ? promedioSalarialDiarioBs / tasaBcv : 0;
@@ -1075,7 +1491,15 @@ export default function NominaConductor() {
             totalNetoCobrarUsd,
             fondoReservaArt241Bs: totalArt241LotttBs,
         };
-    }, [esDemoRoberto, registrosBase, totalesTabla, tasaBcv]);
+    }, [
+        esDemoRoberto,
+        registrosBase,
+        registrosFiltrados,
+        totalesTabla,
+        tasaBcv,
+        procesoEfectivo?.fechaInicioP,
+        procesoEfectivo?.fechaFinP,
+    ]);
 
     const dispararAviso = (texto: string) => {
         setMensajeAccion(texto);
@@ -1085,8 +1509,8 @@ export default function NominaConductor() {
     };
 
     const textoPeriodo = formatearRangoPeriodo(
-        stateData?.proceso?.fechaInicioP,
-        stateData?.proceso?.fechaFinP,
+        procesoEfectivo?.fechaInicioP,
+        procesoEfectivo?.fechaFinP,
     );
 
     return (
@@ -1446,7 +1870,7 @@ export default function NominaConductor() {
                                     PEAJES
                                 </th>
                                 <th className="py-1.5 px-2.5 text-right bg-slate-50/60 border-r border-slate-200/70">
-                                    G. EXTRAS
+                                    OTROS GASTOS
                                 </th>
 
                                 <th className="py-1.5 px-3 text-right bg-slate-100/50 text-slate-700 border-r border-slate-200/70">
@@ -1508,14 +1932,14 @@ export default function NominaConductor() {
                                     const anticipoVal = convertirSegunVista(
                                         reg.anticipo,
                                     );
-                                    const tabuladorVal = convertirSegunVista(
-                                        reg.tabuladorBase,
+                                    const tabuladorVal = redondearEnteroArriba(
+                                        convertirSegunVista(reg.tabuladorBase),
                                     );
-                                    const art241Val = convertirSegunVista(
-                                        reg.art241Lottt,
+                                    const art241Val = redondearEnteroArriba(
+                                        convertirSegunVista(reg.art241Lottt),
                                     );
-                                    const totalFleteVal = convertirSegunVista(
-                                        reg.totalFlete,
+                                    const totalFleteVal = redondearEnteroArriba(
+                                        convertirSegunVista(reg.totalFlete),
                                     );
 
                                     return (
@@ -1583,24 +2007,46 @@ export default function NominaConductor() {
 
                                             {/* Origen -> Destino */}
                                             <td className="py-1 px-3 font-sans border-r border-slate-200/70">
-                                                <div className="inline-flex items-center gap-1.5">
-                                                    <span
-                                                        className={
-                                                            reg.esEspecial
-                                                                ? 'font-extrabold text-slate-900'
-                                                                : 'font-semibold text-slate-700'
-                                                        }
-                                                    >
-                                                        {reg.origenDestino}
-                                                    </span>
-                                                    {reg.tieneIconoBarco && (
-                                                        <Ship className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                                <div className="flex flex-col leading-tight">
+                                                    <div className="inline-flex items-center gap-1.5">
+                                                        <span
+                                                            className={
+                                                                reg.esEspecial
+                                                                    ? 'font-extrabold text-slate-900'
+                                                                    : 'font-semibold text-slate-700'
+                                                            }
+                                                        >
+                                                            {reg.origenDestino}
+                                                        </span>
+                                                        {reg.tieneIconoBarco && (
+                                                            <Ship className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                                        )}
+                                                    </div>
+                                                    {reg.montoFleteCliente !== undefined && (
+                                                        <span className="text-[10px] text-slate-500 font-medium mt-0.5">
+                                                            Flete:{' '}
+                                                            <strong className="text-slate-700 font-bold font-mono">
+                                                                {reg.monedaFleteCliente === 'BS' ? 'Bs. ' : '$'}
+                                                                {formatearNumeroVe(reg.montoFleteCliente)}
+                                                            </strong>
+                                                            {reg.tasaCalculoFlete !== undefined &&
+                                                                Math.abs(reg.tasaCalculoFlete - tasaBcv) > 0.0001 && (
+                                                                    <span className="ml-1.5 text-amber-700 font-semibold font-mono">
+                                                                        (Tasa: Bs. {formatearNumeroVe(reg.tasaCalculoFlete, 2)})
+                                                                    </span>
+                                                                )}
+                                                        </span>
                                                     )}
                                                 </div>
                                             </td>
 
                                             {/* Viáticos */}
                                             <td
+                                                title={
+                                                    reg.detalleRecargos?.viaticos?.length
+                                                        ? reg.detalleRecargos.viaticos.join(' | ')
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-2.5 text-right bg-slate-50/40 ${reg.viaticos > 0
                                                         ? 'font-bold text-slate-800'
                                                         : 'text-slate-300'
@@ -1611,6 +2057,11 @@ export default function NominaConductor() {
 
                                             {/* Caletas */}
                                             <td
+                                                title={
+                                                    reg.detalleRecargos?.caletas?.length
+                                                        ? reg.detalleRecargos.caletas.join(' | ')
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-2.5 text-right bg-slate-50/40 ${reg.caletas > 0
                                                         ? 'font-bold text-slate-800'
                                                         : 'text-slate-300'
@@ -1621,6 +2072,11 @@ export default function NominaConductor() {
 
                                             {/* Peajes */}
                                             <td
+                                                title={
+                                                    reg.detalleRecargos?.peajes?.length
+                                                        ? reg.detalleRecargos.peajes.join(' | ')
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-2.5 text-right bg-slate-50/40 ${reg.peajes > 0
                                                         ? 'font-bold text-slate-800'
                                                         : 'text-slate-300'
@@ -1629,8 +2085,13 @@ export default function NominaConductor() {
                                                 {formatearNumeroVe(peajesVal)}
                                             </td>
 
-                                            {/* G. Extras */}
+                                            {/* Otros Gastos (agrupa todos los demás recargos de guias_viajes_recargos / recargos_generales) */}
                                             <td
+                                                title={
+                                                    reg.detalleRecargos?.gExtras?.length
+                                                        ? reg.detalleRecargos.gExtras.join(' | ')
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-2.5 text-right bg-slate-50/40 border-r border-slate-200/70 ${reg.gExtras > 0
                                                         ? 'font-extrabold text-amber-800'
                                                         : 'text-slate-300'
@@ -1651,6 +2112,11 @@ export default function NominaConductor() {
 
                                             {/* Tabulador Base */}
                                             <td
+                                                title={
+                                                    reg.porcentajeTab !== undefined
+                                                        ? `${reg.clienteNombre ? `${reg.clienteNombre} — ` : ''}Tabulador Base: ${formatearNumeroVe(reg.porcentajeTab, 2)}%`
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-3 text-right bg-emerald-50/35 ${reg.tabuladorBase > 0
                                                         ? 'font-bold text-slate-800'
                                                         : 'text-slate-300'
@@ -1658,17 +2124,26 @@ export default function NominaConductor() {
                                             >
                                                 {formatearNumeroVe(
                                                     tabuladorVal,
+                                                    0,
                                                 )}
                                             </td>
 
                                             {/* Art. 241 LOTTT */}
                                             <td
+                                                title={
+                                                    reg.porcentaje241 !== undefined
+                                                        ? `${reg.clienteNombre ? `${reg.clienteNombre} — ` : ''}Art. 241 LOTTT: ${formatearNumeroVe(reg.porcentaje241, 2)}%`
+                                                        : undefined
+                                                }
                                                 className={`py-1 px-3 text-right bg-emerald-100/45 ${reg.art241Lottt > 0
                                                         ? 'font-extrabold text-emerald-700'
                                                         : 'text-slate-300'
                                                     }`}
                                             >
-                                                {formatearNumeroVe(art241Val)}
+                                                {formatearNumeroVe(
+                                                    art241Val,
+                                                    0,
+                                                )}
                                             </td>
 
                                             {/* Total Flete */}
@@ -1680,6 +2155,7 @@ export default function NominaConductor() {
                                             >
                                                 {formatearNumeroVe(
                                                     totalFleteVal,
+                                                    0,
                                                 )}
                                             </td>
                                         </tr>
@@ -1739,24 +2215,15 @@ export default function NominaConductor() {
 
                                 <td className="py-2 px-3 text-right bg-emerald-100/50 text-slate-900">
                                     {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            totalesTabla.tabuladorBase,
-                                        ),
+                                        totalTabuladorColumna,
+                                        0,
                                     )}
                                 </td>
                                 <td className="py-2 px-3 text-right bg-emerald-200/60 text-emerald-800">
-                                    {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            totalesTabla.art241Lottt,
-                                        ),
-                                    )}
+                                    {formatearNumeroVe(totalArt241Columna, 0)}
                                 </td>
                                 <td className="py-2 px-3 text-right bg-slate-100 text-slate-900">
-                                    {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            totalesTabla.totalFlete,
-                                        ),
-                                    )}
+                                    {formatearNumeroVe(totalFleteColumna, 0)}
                                 </td>
                             </tr>
                         </tfoot>
@@ -1900,11 +2367,11 @@ export default function NominaConductor() {
                                 </span>
                             </div>
 
-                            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200/60">
-                                <span className="font-bold text-emerald-800">
+                            <div className="flex items-center justify-between">
+                                <span className="text-slate-500">
                                     Total Art. 241 LOTTT:
                                 </span>
-                                <span className="font-mono font-extrabold text-emerald-700">
+                                <span className="font-mono font-extrabold text-slate-900">
                                     {prefijoMoneda}
                                     {formatearNumeroVe(
                                         convertirSegunVista(

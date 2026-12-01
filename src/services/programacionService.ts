@@ -113,6 +113,7 @@ export interface GuiaProgramada {
   montoAnticipoConductor: number | string;
   montoGasoil?: number | string | null;
   estadoFacturacion: string;
+  fechaFacturacion?: string | null;
   estadoOrden: string;
   fisico: boolean;
   observaciones: string | null;
@@ -121,6 +122,8 @@ export interface GuiaProgramada {
     razonSocial: string;
     nombreComercial?: string | null;
     rif: string;
+    porcentajeTab?: number | string;
+    porcentaje241?: number | string;
   };
   puntoOrigen?: {
     idPunto: string;
@@ -156,6 +159,8 @@ export interface GuiaProgramada {
     cedulaIdentidad?: string;
     nombres: string;
     apellidos: string;
+    fechaIngreso?: string | null;
+    fechaCreacion?: string | null;
     telefono: string;
     foto?: string | null;
     banco?: string | null;
@@ -343,6 +348,7 @@ export const programacionService = {
     recargos: Array<{
       idViajeRecargo?: string;
       idRecargo?: string | null;
+      idProformaRecargo?: string | null;
       concepto?: string;
       monto: number | string;
       moneda?: 'Bs' | 'USD';

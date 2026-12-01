@@ -802,15 +802,14 @@ export default function Programacion() {
               return (
                 <tr
                   key={`${grupoId}-${trip.id}`}
-                  className={`transition hover:bg-orange-50/40 ${
-                    esRegistrado
-                      ? 'bg-emerald-50/30'
-                      : esSinRuta
-                        ? 'bg-amber-50/50'
-                        : esColision
-                          ? 'bg-rose-50/30'
-                          : 'bg-white'
-                  }`}
+                  className={`transition hover:bg-orange-50/40 ${esRegistrado
+                    ? 'bg-emerald-50/30'
+                    : esSinRuta
+                      ? 'bg-amber-50/50'
+                      : esColision
+                        ? 'bg-rose-50/30'
+                        : 'bg-white'
+                    }`}
                 >
                   {/* N° Guía / Despacho */}
                   <td className="py-3 px-3">
@@ -946,11 +945,10 @@ export default function Programacion() {
                                 ? 'Este viaje ya está registrado en base de datos'
                                 : 'Guardar / Registrar este viaje en base de datos'
                         }
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${
-                          esColision || esSinRuta || esRegistrado
-                            ? 'bg-gray-100 text-gray-300 border border-gray-200 cursor-not-allowed opacity-60'
-                            : 'bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-300 shadow-xs cursor-pointer active:scale-95'
-                        }`}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${esColision || esSinRuta || esRegistrado
+                          ? 'bg-gray-100 text-gray-300 border border-gray-200 cursor-not-allowed opacity-60'
+                          : 'bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 border border-orange-300 shadow-xs cursor-pointer active:scale-95'
+                          }`}
                       >
                         {guardandoTripId === trip.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-600" />
@@ -984,13 +982,12 @@ export default function Programacion() {
       {/* Toast Alert Flotante */}
       {mensajeToast && (
         <div
-          className={`fixed top-5 right-5 z-50 flex items-center space-x-3 px-4 py-3 rounded-xl shadow-xl transition-all duration-300 ${
-            mensajeToast.tipo === 'ok'
-              ? 'bg-emerald-600 text-white'
-              : mensajeToast.tipo === 'warn'
-                ? 'bg-amber-500 text-white'
-                : 'bg-rose-600 text-white'
-          }`}
+          className={`fixed top-5 right-5 z-50 flex items-center space-x-3 px-4 py-3 rounded-xl shadow-xl transition-all duration-300 ${mensajeToast.tipo === 'ok'
+            ? 'bg-emerald-600 text-white'
+            : mensajeToast.tipo === 'warn'
+              ? 'bg-amber-500 text-white'
+              : 'bg-rose-600 text-white'
+            }`}
         >
           {mensajeToast.tipo === 'ok' && <CheckCircle2 className="w-5 h-5 shrink-0" />}
           {mensajeToast.tipo === 'warn' && <AlertTriangle className="w-5 h-5 shrink-0" />}
@@ -1201,7 +1198,7 @@ export default function Programacion() {
         </div>
       </div>
 
-          {/* Alerta Destacada si existen Viajes sin Ruta en la tabla rutas */}
+      {/* Alerta Destacada si existen Viajes sin Ruta en la tabla rutas */}
       {metricas.sinRuta > 0 && (
         <div className="bg-amber-50 border-2 border-amber-300 text-amber-950 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-start justify-between gap-4 shadow-xs">
           <div className="flex items-start space-x-3">
@@ -1255,18 +1252,16 @@ export default function Programacion() {
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setModoVista('dia')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${
-              modoVista === 'dia'
-                ? 'bg-slate-900 text-white shadow-md'
-                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
-            }`}
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${modoVista === 'dia'
+              ? 'bg-slate-900 text-white shadow-md'
+              : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+              }`}
           >
             <Calendar className={`w-4 h-4 ${modoVista === 'dia' ? 'text-orange-400' : 'text-gray-400'}`} />
             <span>Corte por Día (Cronológico)</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                modoVista === 'dia' ? 'bg-orange-500 text-white' : 'bg-gray-200 text-gray-700'
-              }`}
+              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${modoVista === 'dia' ? 'bg-orange-500 text-white' : 'bg-gray-200 text-gray-700'
+                }`}
             >
               {diasDisponibles.length} Días
             </span>
@@ -1274,18 +1269,16 @@ export default function Programacion() {
 
           <button
             onClick={() => setModoVista('planta')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${
-              modoVista === 'planta'
-                ? 'bg-slate-900 text-white shadow-md'
-                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
-            }`}
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${modoVista === 'planta'
+              ? 'bg-slate-900 text-white shadow-md'
+              : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+              }`}
           >
             <Building2 className={`w-4 h-4 ${modoVista === 'planta' ? 'text-emerald-400' : 'text-gray-400'}`} />
             <span>Corte por Planta (Sede Origen)</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                modoVista === 'planta' ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-700'
-              }`}
+              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${modoVista === 'planta' ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-700'
+                }`}
             >
               {plantasDisponibles.length} Plantas
             </span>
@@ -1305,11 +1298,10 @@ export default function Programacion() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setFiltroFecha('todos')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                filtroFecha === 'todos'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filtroFecha === 'todos'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
             >
               Todos <span className="ml-1 opacity-80">{trips.length}</span>
             </button>
@@ -1318,11 +1310,10 @@ export default function Programacion() {
               <button
                 key={dia.isoKey}
                 onClick={() => setFiltroFecha(dia.isoKey)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  filtroFecha === dia.isoKey
-                    ? 'bg-orange-500 text-white shadow-sm'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filtroFecha === dia.isoKey
+                  ? 'bg-orange-500 text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
               >
                 <span>{dia.pildora}</span>
                 <span className="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.2 rounded-full font-extrabold">
@@ -1336,11 +1327,10 @@ export default function Programacion() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setFiltroPlanta('todas')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                filtroPlanta === 'todas'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filtroPlanta === 'todas'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
             >
               Todas las Plantas <span className="ml-1 opacity-80">{trips.length}</span>
             </button>
@@ -1349,11 +1339,10 @@ export default function Programacion() {
               <button
                 key={p.key}
                 onClick={() => setFiltroPlanta(p.key)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  filtroPlanta === p.key
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${filtroPlanta === p.key
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
               >
                 <span>{p.codigo ? `[${p.codigo}] ` : ''}{p.nombre}</span>
                 <span className="bg-emerald-100 text-emerald-900 text-[10px] px-1.5 py-0.2 rounded-full font-extrabold">
@@ -1370,11 +1359,10 @@ export default function Programacion() {
           {metricas.colisiones > 0 && (
             <button
               onClick={() => setFiltroSoloColisiones((prev) => !prev)}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                filtroSoloColisiones
-                  ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
-                  : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-              }`}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${filtroSoloColisiones
+                ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
+                : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>{metricas.colisiones} Colisiones</span>
@@ -1473,11 +1461,10 @@ export default function Programacion() {
                             ? 'Todos los viajes de este día ya están registrados en base de datos'
                             : `Registrar ${viajesAptos} viaje(s) de este día en base de datos`
                         }
-                        className={`flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition shadow-xs active:scale-95 ${
-                          viajesAptos === 0
-                            ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                            : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white border border-orange-600 shadow-sm shadow-orange-500/20 cursor-pointer'
-                        }`}
+                        className={`flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition shadow-xs active:scale-95 ${viajesAptos === 0
+                          ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
+                          : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white border border-orange-600 shadow-sm shadow-orange-500/20 cursor-pointer'
+                          }`}
                       >
                         {guardandoGrupoKey === grupo.isoKey ? (
                           <>
@@ -1546,11 +1533,10 @@ export default function Programacion() {
                             ? 'Todos los viajes de esta planta ya están registrados en base de datos'
                             : `Registrar ${viajesAptos} viaje(s) de esta planta en base de datos`
                         }
-                        className={`flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition shadow-xs active:scale-95 ${
-                          viajesAptos === 0
-                            ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                            : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white border border-orange-600 shadow-sm shadow-orange-500/20 cursor-pointer'
-                        }`}
+                        className={`flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition shadow-xs active:scale-95 ${viajesAptos === 0
+                          ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
+                          : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white border border-orange-600 shadow-sm shadow-orange-500/20 cursor-pointer'
+                          }`}
                       >
                         {guardandoGrupoKey === grupo.key ? (
                           <>
