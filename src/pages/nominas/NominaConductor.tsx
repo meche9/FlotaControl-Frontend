@@ -31,6 +31,7 @@ import {
 import {
     nominasProcesosService,
     type NominaProceso,
+    type NominaDeduccionItem,
     type TasaBcvResponse,
 } from '../../services/nominasProcesosService';
 import {
@@ -41,6 +42,7 @@ import {
     clientesService,
     type Cliente,
 } from '../../services/clientesService';
+import { conductoresService } from '../../services/conductoresService';
 
 export interface RegistroLiquidacionViaje {
     id: string;
@@ -1023,6 +1025,9 @@ export default function NominaConductor() {
         RegistroLiquidacionViaje[] | null
     >(null);
     const [procesoBd, setProcesoBd] = useState<NominaProceso | null>(null);
+    const [deduccionesNominaBd, setDeduccionesNominaBd] = useState<
+        NominaDeduccionItem[]
+    >([]);
     const [infoConductorBd, setInfoConductorBd] = useState<{
         nombre?: string;
         cedula?: string;
@@ -1030,6 +1035,7 @@ export default function NominaConductor() {
         chutoMarcaModelo?: string;
         chutoPlaca?: string;
         foto?: string | null;
+        alicuotaIslr?: number;
     } | null>(null);
     const [mensajeAccion, setMensajeAccion] = useState<string | null>(null);
     const [transporteCopiadoId, setTransporteCopiadoId] = useState<
@@ -1107,6 +1113,8 @@ export default function NominaConductor() {
                     catalogoRecargosGenerales,
                     historialTasasBcv,
                     catalogoClientes,
+                    deduccionesBd,
+                    conductorDetalleBd,
                 ] = await Promise.all([
                     programacionService.getGuiasProgramadas({
                         ...(fechaInicio ? { fechaInicio } : {}),
@@ -1122,7 +1130,17 @@ export default function NominaConductor() {
                     clientesService
                         .getClientes()
                         .catch(() => [] as Cliente[]),
+                    nominasProcesosService
+                        .listarDeducciones(procesoResuelto?.idCodnomina)
+                        .catch(() => [] as NominaDeduccionItem[]),
+                    conductoresService
+                        .getConductor(idConductorObjetivo)
+                        .catch(() => null),
                 ]);
+
+                if (!cancelado) {
+                    setDeduccionesNominaBd(deduccionesBd || []);
+                }
 
                 let guiasConductor = (guiasIniciales || []).filter(
                     (g) =>
@@ -1145,22 +1163,52 @@ export default function NominaConductor() {
 
                 if (cancelado) return;
 
+                const alicuotaDetalleRaw =
+                    conductorDetalleBd?.alicuotaIslr ??
+                    (
+                        conductorDetalleBd as
+                            | (typeof conductorDetalleBd & {
+                                  alicuota_ISLR?: number | string;
+                              })
+                            | null
+                    )?.alicuota_ISLR;
+
                 if (guiasConductor.length > 0) {
                     const primerViaje = guiasConductor[0];
                     const cond = primerViaje.conductor;
                     const veh =
-                        primerViaje.vehiculoMotriz || cond?.vehiculoHabitual;
+                        primerViaje.vehiculoMotriz ||
+                        cond?.vehiculoHabitual ||
+                        conductorDetalleBd?.vehiculoHabitual;
 
-                    if (cond) {
+                    const alicuotaGuiaRaw =
+                        cond?.alicuotaIslr ??
+                        (
+                            cond as
+                                | (NonNullable<GuiaProgramada['conductor']> & {
+                                      alicuota_ISLR?: number | string;
+                                  })
+                                | null
+                                | undefined
+                        )?.alicuota_ISLR;
+
+                    const alicuotaEfectiva =
+                        parsePorcentajeCliente(alicuotaDetalleRaw) ??
+                        parsePorcentajeCliente(alicuotaGuiaRaw) ??
+                        0;
+
+                    if (cond || conductorDetalleBd) {
+                        const fuente = cond || conductorDetalleBd;
                         setInfoConductorBd({
-                            nombre: `${cond.nombres || ''} ${cond.apellidos || ''}`.trim(),
-                            cedula: cond.cedulaIdentidad || undefined,
-                            telefono: cond.telefono || undefined,
+                            nombre: `${fuente?.nombres || ''} ${fuente?.apellidos || ''}`.trim(),
+                            cedula: fuente?.cedulaIdentidad || undefined,
+                            telefono: fuente?.telefono || undefined,
                             chutoMarcaModelo: veh
                                 ? `${veh.marca || 'Mack'} ${veh.modelo || 'Vision'}`.trim()
                                 : undefined,
                             chutoPlaca: veh?.placa || undefined,
-                            foto: cond.foto,
+                            foto: fuente?.foto,
+                            alicuotaIslr: alicuotaEfectiva,
                         });
                     }
 
@@ -1172,6 +1220,20 @@ export default function NominaConductor() {
                         catalogoClientes,
                     );
                     setRegistrosReales(registros);
+                } else if (conductorDetalleBd) {
+                    const veh = conductorDetalleBd.vehiculoHabitual;
+                    setInfoConductorBd({
+                        nombre: `${conductorDetalleBd.nombres || ''} ${conductorDetalleBd.apellidos || ''}`.trim(),
+                        cedula: conductorDetalleBd.cedulaIdentidad || undefined,
+                        telefono: conductorDetalleBd.telefono || undefined,
+                        chutoMarcaModelo: veh
+                            ? `${veh.marca || 'Mack'} ${veh.modelo || 'Vision'}`.trim()
+                            : undefined,
+                        chutoPlaca: veh?.placa || undefined,
+                        foto: conductorDetalleBd.foto,
+                        alicuotaIslr:
+                            parsePorcentajeCliente(alicuotaDetalleRaw) ?? 0,
+                    });
                 }
             } catch {
                 // Usa datos demo si falla la consulta
@@ -1189,6 +1251,7 @@ export default function NominaConductor() {
         };
     }, [
         idConductorObjetivo,
+        stateData?.proceso?.idCodnomina,
         stateData?.proceso?.fechaInicioP,
         stateData?.proceso?.fechaFinP,
         stateData?.tasaBcv,
@@ -1379,9 +1442,26 @@ export default function NominaConductor() {
                 subTotalIngresosBrutosBs: 293445.23,
                 subTotalIngresosBrutosUsd: 8057.25,
                 anticiposNominaBs: 164341.04,
-                retencionIsrlBs: 5125.32,
-                seguroSocialIvssBs: 16.25,
-                aporteHabitacionalLphBs: 1994.29,
+                deduccionesItems: [
+                    {
+                        id: 'demo-islr',
+                        descripcion: 'Retención ISLR (AR-I)',
+                        montoBs: 5125.32,
+                        detalleTooltip: 'Retención ISLR',
+                    },
+                    {
+                        id: 'demo-ivss',
+                        descripcion: 'Seguro Social Obligatorio (IVSS)',
+                        montoBs: 16.25,
+                        detalleTooltip: 'Monto fijo: Bs. 16,25',
+                    },
+                    {
+                        id: 'demo-lph',
+                        descripcion: 'Aporte Habitacional (LPH)',
+                        montoBs: 1994.29,
+                        detalleTooltip: '1,00% sobre lo devengado sin Art. 241 LOTTT',
+                    },
+                ],
                 subTotalDeduccionesBs: 171476.9,
                 subTotalDeduccionesUsd: 4708.31,
                 totalNetoCobrarBs: 27951.9,
@@ -1437,7 +1517,11 @@ export default function NominaConductor() {
         const descansoFeriadoLegalBs =
             promedioSalarialDiarioBs * diasDescansoFeriados;
         const descansoTrabajadoBs = 0;
-        const totalArt241LotttBs = totalesTabla.art241Lottt;
+        const sumaArt241LotttBs = registrosFiltrados.reduce(
+            (acc, reg) => acc + redondearEnteroArriba(reg.art241Lottt),
+            0,
+        );
+        const totalArt241LotttBs = sumaArt241LotttBs;
 
         const subTotalIngresosBrutosBs =
             totalFleteTabuladorBs +
@@ -1447,16 +1531,71 @@ export default function NominaConductor() {
         const subTotalIngresosBrutosUsd =
             tasaBcv > 0 ? subTotalIngresosBrutosBs / tasaBcv : 0;
 
-        const anticiposNominaBs = totalesTabla.anticipo;
-        const retencionIsrlBs = totalFleteTabuladorBs * 0.035;
-        const seguroSocialIvssBs = 16.25;
-        const aporteHabitacionalLphBs = subTotalIngresosBrutosBs * 0.0068;
+        // Base devengada sin Art. 241 LOTTT (lo devengado menos Total Art. 241 LOTTT)
+        const baseDevengadaSinArt241Bs = Math.max(
+            0,
+            subTotalIngresosBrutosBs - totalArt241LotttBs,
+        );
+        const alicuotaIslrConductor = Number(
+            infoConductorBd?.alicuotaIslr ?? 0,
+        );
+        const pctIslrEfectivo =
+            Number.isFinite(alicuotaIslrConductor) && alicuotaIslrConductor > 0
+                ? alicuotaIslrConductor
+                : 0;
 
+        const anticiposNominaBs = totalesTabla.anticipo;
+
+        // Conceptos activos registrados en la tabla nominas_deducciones
+        const deduccionesItems = deduccionesNominaBd
+            .filter((ded) => ded.activo !== false)
+            .map((ded) => {
+                const tipoNorm = String(ded.tipocalculo || '')
+                    .trim()
+                    .toUpperCase();
+                const valorDed = Number(ded.valor) || 0;
+                const monedaDed = String(ded.moneda || 'Bs')
+                    .trim()
+                    .toUpperCase();
+                const descripcionBase = (ded.descripcion || 'Deducción').trim();
+
+                let montoBs = 0;
+                let descripcion = descripcionBase;
+                let detalleTooltip = '';
+
+                if (tipoNorm === 'ISLR' || tipoNorm === 'ISRL') {
+                    montoBs =
+                        baseDevengadaSinArt241Bs * (pctIslrEfectivo / 100);
+                    if (!descripcion.includes('%')) {
+                        descripcion = `${descripcion} (${formatearNumeroVe(pctIslrEfectivo, 2)}%)`;
+                    }
+                    detalleTooltip = `ISLR (${formatearNumeroVe(pctIslrEfectivo, 2)}% del conductor sobre Bs. ${formatearNumeroVe(baseDevengadaSinArt241Bs)})`;
+                } else if (tipoNorm === 'PORCENTAJE') {
+                    montoBs = baseDevengadaSinArt241Bs * (valorDed / 100);
+                    detalleTooltip = `${formatearNumeroVe(valorDed, 2)}% sobre Bs. ${formatearNumeroVe(baseDevengadaSinArt241Bs)}`;
+                } else {
+                    montoBs =
+                        monedaDed === 'USD' ? valorDed * tasaBcv : valorDed;
+                    detalleTooltip =
+                        monedaDed === 'USD'
+                            ? `Monto fijo: $${formatearNumeroVe(valorDed)} (Tasa Bs. ${formatearNumeroVe(tasaBcv, 2)})`
+                            : `Monto fijo: Bs. ${formatearNumeroVe(valorDed)}`;
+                }
+
+                return {
+                    id: ded.idDeducciones,
+                    descripcion,
+                    montoBs,
+                    detalleTooltip,
+                };
+            });
+
+        const totalDeduccionesConceptosBs = deduccionesItems.reduce(
+            (acc, item) => acc + item.montoBs,
+            0,
+        );
         const subTotalDeduccionesBs =
-            anticiposNominaBs +
-            retencionIsrlBs +
-            seguroSocialIvssBs +
-            aporteHabitacionalLphBs;
+            anticiposNominaBs + totalDeduccionesConceptosBs;
         const subTotalDeduccionesUsd =
             tasaBcv > 0 ? subTotalDeduccionesBs / tasaBcv : 0;
 
@@ -1482,9 +1621,7 @@ export default function NominaConductor() {
             subTotalIngresosBrutosBs,
             subTotalIngresosBrutosUsd,
             anticiposNominaBs,
-            retencionIsrlBs,
-            seguroSocialIvssBs,
-            aporteHabitacionalLphBs,
+            deduccionesItems,
             subTotalDeduccionesBs,
             subTotalDeduccionesUsd,
             totalNetoCobrarBs,
@@ -1499,6 +1636,8 @@ export default function NominaConductor() {
         tasaBcv,
         procesoEfectivo?.fechaInicioP,
         procesoEfectivo?.fechaFinP,
+        deduccionesNominaBd,
+        infoConductorBd?.alicuotaIslr,
     ]);
 
     const dispararAviso = (texto: string) => {
@@ -2439,47 +2578,25 @@ export default function NominaConductor() {
                                 </span>
                             </div>
 
-                            <div className="flex items-center justify-between">
-                                <span className="text-slate-500">
-                                    Retención ISRL (Tasa Fija):
-                                </span>
-                                <span className="font-mono font-extrabold text-slate-800">
-                                    {prefijoMoneda}
-                                    {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            resumenInferior.retencionIsrlBs,
-                                        ),
-                                    )}
-                                </span>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                                <span className="text-slate-500">
-                                    Seguro Social Obligatorio (IVSS):
-                                </span>
-                                <span className="font-mono font-extrabold text-slate-800">
-                                    {prefijoMoneda}
-                                    {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            resumenInferior.seguroSocialIvssBs,
-                                        ),
-                                    )}
-                                </span>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                                <span className="text-slate-500">
-                                    Aporte Habitacional (LPH):
-                                </span>
-                                <span className="font-mono font-extrabold text-slate-800">
-                                    {prefijoMoneda}
-                                    {formatearNumeroVe(
-                                        convertirSegunVista(
-                                            resumenInferior.aporteHabitacionalLphBs,
-                                        ),
-                                    )}
-                                </span>
-                            </div>
+                            {resumenInferior.deduccionesItems.map((ded) => (
+                                <div
+                                    key={ded.id}
+                                    title={ded.detalleTooltip}
+                                    className="flex items-center justify-between gap-2"
+                                >
+                                    <span className="text-slate-500">
+                                        {ded.descripcion.endsWith(':')
+                                            ? ded.descripcion
+                                            : `${ded.descripcion}:`}
+                                    </span>
+                                    <span className="font-mono font-extrabold text-slate-800 shrink-0">
+                                        {prefijoMoneda}
+                                        {formatearNumeroVe(
+                                            convertirSegunVista(ded.montoBs),
+                                        )}
+                                    </span>
+                                </div>
+                            ))}
                         </div>
                     </div>
 

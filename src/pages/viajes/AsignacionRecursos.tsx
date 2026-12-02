@@ -25,6 +25,9 @@ import {
     Copy,
     Plus,
     Fuel,
+    Receipt,
+    Hash,
+    Trash2,
 } from 'lucide-react';
 import { Button, Modal } from '../../components/ui';
 import { programacionService, type GuiaProgramada, type GuiaViajeRecargoItem } from '../../services/programacionService';
@@ -72,6 +75,9 @@ export interface ViajeFleteItem {
     conductorNroCuenta?: string | null;
     conductorPagoMovil?: string | null;
     estadoOrden: 'En Tránsito' | 'Programado' | 'En Andén' | 'Cancelado' | string;
+    estadoFacturacion: 'Sin_Facturar' | 'Facturado' | 'Cobrado' | string;
+    fechaFacturacion?: string | null;
+    nroFactura?: string | null;
     fisico: boolean;
     observaciones: string | null;
     guiasViajesRecargos: GuiaViajeRecargoItem[];
@@ -563,6 +569,22 @@ export default function AsignacionRecursos() {
     const [guardandoAnticipo, setGuardandoAnticipo] = useState<boolean>(false);
     const [campoCopiado, setCampoCopiado] = useState<'cedula' | 'pagoMovil' | 'cuenta' | null>(null);
 
+    // ==========================================================================
+    // MODAL 5: FACTURACIÓN DE VIAJE (ASIGNAR FACTURA Y FECHA)
+    // ==========================================================================
+    const [modalFacturaAbierto, setModalFacturaAbierto] = useState<boolean>(false);
+    const [viajeSeleccionadoFactura, setViajeSeleccionadoFactura] = useState<ViajeFleteItem | null>(null);
+    const [nroFacturaInput, setNroFacturaInput] = useState<string>('');
+    const [fechaFacturacionInput, setFechaFacturacionInput] = useState<string>('');
+    const [guardandoFactura, setGuardandoFactura] = useState<boolean>(false);
+
+    // ==========================================================================
+    // MODAL 6: ELIMINAR PLANCHA DE RETORNO (SOLO SI NO ESTÁ FACTURADA)
+    // ==========================================================================
+    const [modalEliminarPlanchaAbierto, setModalEliminarPlanchaAbierto] = useState<boolean>(false);
+    const [planchaAEliminar, setPlanchaAEliminar] = useState<ViajeFleteItem | null>(null);
+    const [eliminandoPlancha, setEliminandoPlancha] = useState<boolean>(false);
+
     const handleCopiarDatoBancario = async (texto: string, tipo: 'cedula' | 'pagoMovil' | 'cuenta', etiqueta: string) => {
         if (!texto || texto === '—') {
             mostrarToast(`No hay ${etiqueta.toLowerCase()} registrado en base de datos para copiar`, 'info');
@@ -621,7 +643,7 @@ export default function AsignacionRecursos() {
             if (fn && fn.trim()) params.fechaFin = fn.trim();
 
             const [guiasBd, vecs, conds, pts, rts, recGen] = await Promise.all([
-                programacionService.getGuiasProgramadas(params).catch(() => []),
+                programacionService.getGuiasProgramadas(params),
                 vehiculosService.getVehiculos().catch(() => []),
                 conductoresService.getConductores().catch(() => []),
                 puntosCargaService.getPuntos().catch(() => []),
@@ -746,6 +768,9 @@ export default function AsignacionRecursos() {
                     conductorNroCuenta: g.conductor?.nroCuenta || null,
                     conductorPagoMovil: g.conductor?.pagoMovil || null,
                     estadoOrden: g.estadoOrden || 'Programado',
+                    estadoFacturacion: g.estadoFacturacion || 'Sin_Facturar',
+                    fechaFacturacion: g.fechaFacturacion || null,
+                    nroFactura: g.nroFactura || null,
                     fisico: Boolean(g.fisico),
                     observaciones: g.observaciones,
                     guiasViajesRecargos: g.guiasViajesRecargos || [],
@@ -821,13 +846,14 @@ export default function AsignacionRecursos() {
             if (!q) return true;
 
             const coincideGuia = v.nroTransporte.toLowerCase().includes(q);
+            const coincideFactura = (v.nroFactura || '').toLowerCase().includes(q);
             const coincideChofer = v.conductorNombre.toLowerCase().includes(q);
             const coincideOrigen = v.origenNombre.toLowerCase().includes(q) || v.origenCodigo.toLowerCase().includes(q);
             const coincideDestino = v.destinoNombre.toLowerCase().includes(q) || v.destinoCodigo.toLowerCase().includes(q);
             const coincideMack = v.vehiculoMotrizNombre.toLowerCase().includes(q);
             const coincideBatea = v.acopladoNombre.toLowerCase().includes(q);
 
-            return coincideGuia || coincideChofer || coincideOrigen || coincideDestino || coincideMack || coincideBatea;
+            return coincideGuia || coincideFactura || coincideChofer || coincideOrigen || coincideDestino || coincideMack || coincideBatea;
         });
     }, [viajes, busqueda, excluirCancelados, filtroFisico]);
 
@@ -1609,6 +1635,9 @@ export default function AsignacionRecursos() {
                     conductorNroCuenta: viajeSeleccionadoRetorno.conductorNroCuenta,
                     conductorPagoMovil: viajeSeleccionadoRetorno.conductorPagoMovil,
                     estadoOrden: 'Programado',
+                    estadoFacturacion: respuestaBd.estadoFacturacion || 'Sin_Facturar',
+                    fechaFacturacion: respuestaBd.fechaFacturacion || null,
+                    nroFactura: respuestaBd.nroFactura || null,
                     fisico: false,
                     observaciones: respuestaBd.observaciones,
                     guiasViajesRecargos: [],
@@ -1649,6 +1678,9 @@ export default function AsignacionRecursos() {
                     conductorNroCuenta: viajeSeleccionadoRetorno.conductorNroCuenta,
                     conductorPagoMovil: viajeSeleccionadoRetorno.conductorPagoMovil,
                     estadoOrden: 'Programado',
+                    estadoFacturacion: 'Sin_Facturar',
+                    fechaFacturacion: null,
+                    nroFactura: null,
                     fisico: false,
                     observaciones: `[RETORNO_DE:${viajeSeleccionadoRetorno.idOrden}] ${obsBitacoraFinal}`,
                     guiasViajesRecargos: [],
@@ -1848,6 +1880,167 @@ export default function AsignacionRecursos() {
             mostrarToast(`Error al guardar el anticipo: ${err?.message || err}`, 'error');
         } finally {
             setGuardandoAnticipo(false);
+        }
+    };
+
+    // ==========================================================================
+    // MANEJO DE MODAL 5: FACTURACIÓN DE VIAJE
+    // ==========================================================================
+    const abrirModalFactura = (viaje: ViajeFleteItem) => {
+        setViajeSeleccionadoFactura(viaje);
+        setNroFacturaInput(viaje.nroFactura || '');
+        if (viaje.fechaFacturacion) {
+            setFechaFacturacionInput(formatearFechaHora(viaje.fechaFacturacion).iso);
+        } else {
+            setFechaFacturacionInput(obtenerFechasPorPreset('hoy').inicio);
+        }
+        setModalFacturaAbierto(true);
+    };
+
+    const handleGuardarFactura = async () => {
+        if (!viajeSeleccionadoFactura) return;
+
+        const nroFacturaLimpio = nroFacturaInput.trim();
+        if (!nroFacturaLimpio) {
+            mostrarToast('Debe ingresar el número de factura', 'error');
+            return;
+        }
+        if (nroFacturaLimpio.length > 40) {
+            mostrarToast('El número de factura no puede exceder los 40 caracteres', 'error');
+            return;
+        }
+
+        const fechaLimpia = fechaFacturacionInput.trim();
+        if (!fechaLimpia) {
+            mostrarToast('Debe seleccionar la fecha de facturación', 'error');
+            return;
+        }
+
+        setGuardandoFactura(true);
+        try {
+            const estadoEnviar: 'Facturado' | 'Cobrado' =
+                viajeSeleccionadoFactura.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado';
+            let estadoGuardado: string = estadoEnviar;
+            let fechaGuardada: string | null = fechaLimpia;
+            let nroFacturaGuardado: string | null = nroFacturaLimpio;
+
+            if (!viajeSeleccionadoFactura.idOrden.startsWith('mock-') && !viajeSeleccionadoFactura.idOrden.startsWith('retorno-')) {
+                const actualizado = await programacionService.actualizarFacturacion(
+                    viajeSeleccionadoFactura.idOrden,
+                    estadoEnviar,
+                    fechaLimpia,
+                    nroFacturaLimpio
+                );
+                estadoGuardado = actualizado?.estadoFacturacion || estadoEnviar;
+                fechaGuardada = actualizado?.fechaFacturacion || fechaLimpia;
+                nroFacturaGuardado = actualizado?.nroFactura || nroFacturaLimpio;
+            }
+
+            setViajes((prev) =>
+                prev.map((v) =>
+                    v.idOrden === viajeSeleccionadoFactura.idOrden
+                        ? {
+                            ...v,
+                            estadoFacturacion: estadoGuardado,
+                            fechaFacturacion: fechaGuardada,
+                            nroFactura: nroFacturaGuardado,
+                        }
+                        : v
+                )
+            );
+
+            mostrarToast(
+                `Guía ${viajeSeleccionadoFactura.nroTransporte} facturada — Fact. #${nroFacturaGuardado} (${formatearFechaCorta(fechaLimpia)})`,
+                'ok'
+            );
+            setModalFacturaAbierto(false);
+        } catch (err: any) {
+            const mensaje = err?.response?.data?.message || err?.message || err;
+            mostrarToast(`Error al facturar el viaje: ${mensaje}`, 'error');
+        } finally {
+            setGuardandoFactura(false);
+        }
+    };
+
+    const handleRevertirFactura = async () => {
+        if (!viajeSeleccionadoFactura) return;
+
+        setGuardandoFactura(true);
+        try {
+            if (!viajeSeleccionadoFactura.idOrden.startsWith('mock-') && !viajeSeleccionadoFactura.idOrden.startsWith('retorno-')) {
+                await programacionService.actualizarFacturacion(
+                    viajeSeleccionadoFactura.idOrden,
+                    'Sin_Facturar',
+                    null,
+                    null
+                );
+            }
+
+            setViajes((prev) =>
+                prev.map((v) =>
+                    v.idOrden === viajeSeleccionadoFactura.idOrden
+                        ? {
+                            ...v,
+                            estadoFacturacion: 'Sin_Facturar',
+                            fechaFacturacion: null,
+                            nroFactura: null,
+                        }
+                        : v
+                )
+            );
+
+            mostrarToast(
+                `Guía ${viajeSeleccionadoFactura.nroTransporte} actualizada a Sin Facturar`,
+                'info'
+            );
+            setModalFacturaAbierto(false);
+        } catch (err: any) {
+            const mensaje = err?.response?.data?.message || err?.message || err;
+            mostrarToast(`Error al revertir la facturación: ${mensaje}`, 'error');
+        } finally {
+            setGuardandoFactura(false);
+        }
+    };
+
+    // ==========================================================================
+    // MANEJO DE MODAL 6: ELIMINAR PLANCHA DE RETORNO
+    // ==========================================================================
+    const abrirModalEliminarPlancha = (plancha: ViajeFleteItem) => {
+        if (plancha.estadoFacturacion === 'Facturado' || plancha.estadoFacturacion === 'Cobrado') {
+            mostrarToast('No se puede eliminar una plancha que ya está facturada', 'error');
+            return;
+        }
+        setPlanchaAEliminar(plancha);
+        setModalEliminarPlanchaAbierto(true);
+    };
+
+    const handleConfirmarEliminarPlancha = async () => {
+        if (!planchaAEliminar) return;
+
+        if (planchaAEliminar.estadoFacturacion === 'Facturado' || planchaAEliminar.estadoFacturacion === 'Cobrado') {
+            mostrarToast('No se puede eliminar una plancha que ya está facturada', 'error');
+            setModalEliminarPlanchaAbierto(false);
+            return;
+        }
+
+        setEliminandoPlancha(true);
+        try {
+            if (!planchaAEliminar.idOrden.startsWith('mock-') && !planchaAEliminar.idOrden.startsWith('retorno-')) {
+                await programacionService.eliminarViajeRetorno(planchaAEliminar.idOrden);
+            }
+
+            setViajes((prev) => prev.filter((v) => v.idOrden !== planchaAEliminar.idOrden));
+            mostrarToast(
+                `Plancha ${planchaAEliminar.nroTransporte} eliminada correctamente`,
+                'ok'
+            );
+            setModalEliminarPlanchaAbierto(false);
+            setPlanchaAEliminar(null);
+        } catch (err: any) {
+            const mensaje = err?.response?.data?.message || err?.message || err;
+            mostrarToast(`Error al eliminar la plancha: ${mensaje}`, 'error');
+        } finally {
+            setEliminandoPlancha(false);
         }
     };
 
@@ -2313,6 +2506,12 @@ export default function AsignacionRecursos() {
                                         const tieneAnticipoBase = Number(trip.montoAnticipoConductor || 0) > 0;
                                         const tieneGasoil = Number(trip.montoGasoil || 0) > 0;
                                         const tieneAnticipo = tieneAnticipoBase || tieneGasoil;
+                                        const esFacturado =
+                                            trip.estadoFacturacion === 'Facturado' ||
+                                            trip.estadoFacturacion === 'Cobrado';
+                                        const fechaFacturacionLegible = trip.fechaFacturacion
+                                            ? formatearFechaHora(trip.fechaFacturacion).fecha
+                                            : '';
                                         const tienePlanchaAsignada = padresConPlancha.has(trip.idOrden);
                                         const esPlanchaAdicional = (trip.observaciones || '').includes('[PLANCHA_ADICIONAL');
                                         const tieneHijaAdicional = viajes.some(
@@ -2392,6 +2591,25 @@ export default function AsignacionRecursos() {
                                                                     maximumFractionDigits: 2,
                                                                 })}
                                                             </strong>
+                                                        </div>
+                                                    )}
+                                                    {esFacturado && (
+                                                        <div
+                                                            className="inline-flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md font-bold mt-1"
+                                                            title={[
+                                                                trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado',
+                                                                trip.nroFactura ? `Fact. #${trip.nroFactura}` : null,
+                                                                fechaFacturacionLegible ? `el ${fechaFacturacionLegible}` : null,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(' • ')}
+                                                        >
+                                                            <Receipt className="w-2.5 h-2.5 shrink-0" />
+                                                            <span>
+                                                                {trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado'}
+                                                                {trip.nroFactura ? ` #${trip.nroFactura}` : ''}
+                                                                {fechaFacturacionLegible ? ` • ${fechaFacturacionLegible}` : ''}
+                                                            </span>
                                                         </div>
                                                     )}
                                                 </td>
@@ -2497,6 +2715,23 @@ export default function AsignacionRecursos() {
                                                 <td className="py-3 px-2.5 xl:px-3.5 align-middle text-right whitespace-nowrap">
                                                     {esSubFila || trip.esRetorno ? (
                                                         <div className="inline-flex items-center justify-end gap-1.5 bg-white/80 border border-emerald-200/80 rounded-xl px-2 py-1 shadow-2xs">
+                                                            {/* Icono Facturar plancha */}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => abrirModalFactura(trip)}
+                                                                className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition transform hover:scale-105 active:scale-95 cursor-pointer ${esFacturado
+                                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                                                    : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 border-transparent hover:border-indigo-200/80'
+                                                                    }`}
+                                                                title={
+                                                                    esFacturado
+                                                                        ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
+                                                                        : 'Asignar factura y marcar viaje como Facturado'
+                                                                }
+                                                            >
+                                                                <Receipt className="w-3.5 h-3.5" />
+                                                            </button>
+
                                                             {/* Icono Ver observaciones de la plancha */}
                                                             <button
                                                                 type="button"
@@ -2543,9 +2778,38 @@ export default function AsignacionRecursos() {
                                                                     </span>
                                                                 )}
                                                             </button>
+
+                                                            {/* Icono Eliminar Plancha (solo si no está facturada) */}
+                                                            {!esFacturado && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => abrirModalEliminarPlancha(trip)}
+                                                                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 hover:text-rose-700 bg-rose-50/70 hover:bg-rose-100 border border-rose-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
+                                                                    title={`Eliminar plancha ${trip.nroTransporte}`}
+                                                                >
+                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     ) : (
                                                         <div className="flex items-center justify-end space-x-1 xl:space-x-1.5">
+                                                            {/* Icono Asignar Factura / Marcar viaje como Facturado */}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => abrirModalFactura(trip)}
+                                                                className={`inline-flex items-center justify-center p-1 rounded-lg transition cursor-pointer ${esFacturado
+                                                                    ? 'text-indigo-700 bg-indigo-100 hover:bg-indigo-200/80 border border-indigo-200/90'
+                                                                    : 'text-slate-400 hover:text-indigo-700 hover:bg-indigo-50'
+                                                                    }`}
+                                                                title={
+                                                                    esFacturado
+                                                                        ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
+                                                                        : 'Asignar factura y marcar viaje como Facturado'
+                                                                }
+                                                            >
+                                                                <Receipt className="w-3.5 h-3.5" />
+                                                            </button>
+
                                                             {/* Icono Reasignar recursos de flota (Mack y Batea) */}
                                                             <button
                                                                 type="button"
@@ -3759,6 +4023,296 @@ export default function AsignacionRecursos() {
                         </div>
                     );
                 })()}
+            </Modal>
+
+            {/* ===================================================================== */}
+            {/* MODAL 5: ASIGNAR FACTURA Y MARCAR VIAJE COMO FACTURADO                */}
+            {/* ===================================================================== */}
+            <Modal
+                isOpen={modalFacturaAbierto && !!viajeSeleccionadoFactura}
+                onClose={() => setModalFacturaAbierto(false)}
+                title={
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-700 shrink-0">
+                            <Receipt className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <span className="text-sm font-bold text-slate-900 block">
+                                Facturar Viaje — Guía {viajeSeleccionadoFactura?.nroTransporte}
+                            </span>
+                            <span className="text-[11px] text-slate-500 font-normal block">
+                                Ingrese el número de factura y la fecha de facturación para marcar el viaje como Facturado
+                            </span>
+                        </div>
+                    </div>
+                }
+                size="md"
+                footer={
+                    <div className="flex items-center justify-between gap-2 w-full">
+                        <div>
+                            {viajeSeleccionadoFactura &&
+                                (viajeSeleccionadoFactura.estadoFacturacion === 'Facturado' ||
+                                    viajeSeleccionadoFactura.estadoFacturacion === 'Cobrado') && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleRevertirFactura}
+                                        disabled={guardandoFactura}
+                                        className="text-rose-600 border-rose-200 hover:bg-rose-50 hover:border-rose-300"
+                                    >
+                                        Quitar Facturado
+                                    </Button>
+                                )}
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setModalFacturaAbierto(false)}
+                                disabled={guardandoFactura}
+                            >
+                                Cancelar
+                            </Button>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={handleGuardarFactura}
+                                disabled={guardandoFactura || !fechaFacturacionInput || !nroFacturaInput.trim()}
+                                iconLeft={
+                                    guardandoFactura ? (
+                                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                    )
+                                }
+                            >
+                                {guardandoFactura
+                                    ? 'Guardando...'
+                                    : viajeSeleccionadoFactura?.estadoFacturacion === 'Facturado' ||
+                                        viajeSeleccionadoFactura?.estadoFacturacion === 'Cobrado'
+                                        ? 'Actualizar Factura'
+                                        : 'Marcar como Facturado'}
+                            </Button>
+                        </div>
+                    </div>
+                }
+            >
+                {viajeSeleccionadoFactura && (() => {
+                    const yaFacturado =
+                        viajeSeleccionadoFactura.estadoFacturacion === 'Facturado' ||
+                        viajeSeleccionadoFactura.estadoFacturacion === 'Cobrado';
+
+                    return (
+                        <div className="space-y-4">
+                            {/* Resumen del Viaje */}
+                            <div className="p-4 bg-gradient-to-br from-indigo-50/90 via-slate-50 to-white border border-indigo-200/80 rounded-2xl space-y-2.5 shadow-2xs">
+                                <div className="flex items-center justify-between gap-2 border-b border-indigo-200/60 pb-2.5">
+                                    <div>
+                                        <span className="text-[10px] font-black text-indigo-700 uppercase tracking-wider block">
+                                            Guía de Transporte
+                                        </span>
+                                        <span className="font-black text-slate-900 text-sm block">
+                                            {viajeSeleccionadoFactura.nroTransporte}
+                                        </span>
+                                    </div>
+                                    <span
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${yaFacturado
+                                            ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                                            }`}
+                                    >
+                                        {yaFacturado ? (
+                                            <>
+                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                {viajeSeleccionadoFactura.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado'}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <AlertCircle className="w-3.5 h-3.5" />
+                                                Sin Facturar
+                                            </>
+                                        )}
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                    <div className="bg-white/90 border border-slate-200/70 rounded-xl p-2.5">
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                            Cliente
+                                        </span>
+                                        <span className="font-bold text-slate-800 text-xs block mt-0.5 truncate capitalize">
+                                            {(viajeSeleccionadoFactura.clienteNombre || '—').toLowerCase()}
+                                        </span>
+                                    </div>
+                                    <div className="bg-white/90 border border-slate-200/70 rounded-xl p-2.5">
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                            Flete Base / Fecha Viaje
+                                        </span>
+                                        <span className="font-extrabold text-slate-900 text-xs block mt-0.5">
+                                            ${viajeSeleccionadoFactura.fleteBase.toFixed(2)} • {viajeSeleccionadoFactura.fecha}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="text-[11px] text-slate-600 font-medium pt-0.5 flex items-center justify-between gap-2">
+                                    <span className="truncate">
+                                        Ruta: [{viajeSeleccionadoFactura.origenCodigo}] {viajeSeleccionadoFactura.origenNombre} → [{viajeSeleccionadoFactura.destinoCodigo}] {viajeSeleccionadoFactura.destinoNombre}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Número de Factura y Fecha de Facturación */}
+                            <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    {/* Número de Factura */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between gap-1">
+                                            <label
+                                                htmlFor="input-nro-factura"
+                                                className="text-xs font-bold text-slate-700 block whitespace-nowrap"
+                                            >
+                                                Nº de Factura <span className="text-orange-500">*</span>
+                                            </label>
+                                            <span className="text-[10px] font-semibold text-slate-400">
+                                                {nroFacturaInput.trim().length}/40
+                                            </span>
+                                        </div>
+                                        <div className="relative flex items-center">
+                                            <Hash className="w-4 h-4 text-indigo-500 absolute left-3 pointer-events-none" />
+                                            <input
+                                                id="input-nro-factura"
+                                                type="text"
+                                                value={nroFacturaInput}
+                                                onChange={(e) => setNroFacturaInput(e.target.value)}
+                                                maxLength={40}
+                                                placeholder="Ej: 00012345"
+                                                autoFocus
+                                                className="w-full bg-white border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 rounded-xl pl-9 pr-3 py-2.5 text-sm font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-hidden transition"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Selector de Fecha de Facturación */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between gap-1">
+                                            <label
+                                                htmlFor="input-fecha-facturacion"
+                                                className="text-xs font-bold text-slate-700 block whitespace-nowrap"
+                                            >
+                                                Fecha Facturación <span className="text-orange-500">*</span>
+                                            </label>
+                                            <button
+                                                type="button"
+                                                onClick={() => setFechaFacturacionInput(obtenerFechasPorPreset('hoy').inicio)}
+                                                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer whitespace-nowrap"
+                                            >
+                                                Hoy
+                                            </button>
+                                        </div>
+                                        <div className="relative flex items-center">
+                                            <Calendar className="w-4 h-4 text-indigo-500 absolute left-3 pointer-events-none" />
+                                            <input
+                                                id="input-fecha-facturacion"
+                                                type="date"
+                                                value={fechaFacturacionInput}
+                                                onChange={(e) => setFechaFacturacionInput(e.target.value)}
+                                                className="w-full bg-white border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 rounded-xl pl-9 pr-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-hidden transition"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                                <p className="text-[11px] text-slate-500">
+                                    Al confirmar, se guardará el número de factura y la fecha en{' '}
+                                    <strong className="text-slate-700">guias_viajes</strong>, marcando el viaje como{' '}
+                                    <strong className="text-indigo-700">Facturado</strong>.
+                                </p>
+                            </div>
+                        </div>
+                    );
+                })()}
+            </Modal>
+
+            {/* ===================================================================== */}
+            {/* MODAL 6: CONFIRMAR ELIMINACIÓN DE PLANCHA DE RETORNO                  */}
+            {/* ===================================================================== */}
+            <Modal
+                isOpen={modalEliminarPlanchaAbierto && !!planchaAEliminar}
+                onClose={() => {
+                    if (!eliminandoPlancha) {
+                        setModalEliminarPlanchaAbierto(false);
+                    }
+                }}
+                title={
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
+                            <Trash2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <span className="text-sm font-bold text-slate-900 block">
+                                Eliminar Plancha — Guía {planchaAEliminar?.nroTransporte}
+                            </span>
+                            <span className="text-[11px] text-slate-500 font-normal block">
+                                Esta acción eliminará la plancha de retorno de forma permanente
+                            </span>
+                        </div>
+                    </div>
+                }
+                size="sm"
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setModalEliminarPlanchaAbierto(false)}
+                            disabled={eliminandoPlancha}
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={handleConfirmarEliminarPlancha}
+                            disabled={eliminandoPlancha}
+                            iconLeft={
+                                eliminandoPlancha ? (
+                                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                )
+                            }
+                        >
+                            {eliminandoPlancha ? 'Eliminando...' : 'Eliminar Plancha'}
+                        </Button>
+                    </div>
+                }
+            >
+                {planchaAEliminar && (
+                    <div className="space-y-3.5">
+                        <div className="p-3.5 bg-rose-50/70 border border-rose-200/80 rounded-2xl space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <div>
+                                    <span className="text-[10px] font-black text-rose-700 uppercase tracking-wider block">
+                                        Guía de Plancha
+                                    </span>
+                                    <span className="font-black text-slate-900 text-sm block">
+                                        {planchaAEliminar.nroTransporte}
+                                    </span>
+                                </div>
+                                <span className="font-extrabold text-slate-800 text-xs bg-white px-2.5 py-1 rounded-lg border border-rose-200/70">
+                                    ${planchaAEliminar.fleteBase.toFixed(2)} • {planchaAEliminar.fecha}
+                                </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 font-medium border-t border-rose-200/60 pt-2">
+                                Ruta: [{planchaAEliminar.origenCodigo}] {planchaAEliminar.origenNombre} → [{planchaAEliminar.destinoCodigo}] {planchaAEliminar.destinoNombre}
+                            </div>
+                        </div>
+
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                            ¿Seguro que desea eliminar esta plancha? El registro será eliminado de{' '}
+                            <strong className="text-slate-800">guias_viajes</strong> y no se podrá deshacer.
+                        </p>
+                    </div>
+                )}
             </Modal>
         </div>
     );

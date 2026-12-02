@@ -116,6 +116,7 @@ export default function ConductoresRegistroCompleto() {
     const [banco, setBanco] = useState('0102 - Banco de Venezuela');
     const [nroCuenta, setNroCuenta] = useState('');
     const [pagoMovil, setPagoMovil] = useState('');
+    const [alicuotaIslr, setAlicuotaIslr] = useState<string>('0');
     const [estado, setEstado] = useState<ConductorEstado>('Activo');
     const [idVehiculoHabitual, setIdVehiculoHabitual] = useState<string>('');
     const [fechaIngreso, setFechaIngreso] = useState<string>(
@@ -158,6 +159,7 @@ export default function ConductoresRegistroCompleto() {
     const bancoRef = useRef<HTMLSelectElement>(null);
     const nroCuentaRef = useRef<HTMLInputElement>(null);
     const pagoMovilRef = useRef<HTMLInputElement>(null);
+    const alicuotaIslrRef = useRef<HTMLInputElement>(null);
     const estadoRef = useRef<HTMLSelectElement>(null);
     const idVehiculoHabitualRef = useRef<HTMLSelectElement>(null);
     const fechaIngresoRef = useRef<HTMLInputElement>(null);
@@ -248,6 +250,11 @@ export default function ConductoresRegistroCompleto() {
                     setBanco(c.banco || '0102 - Banco de Venezuela');
                     setNroCuenta(c.nroCuenta || '');
                     setPagoMovil(c.pagoMovil || '');
+                    setAlicuotaIslr(
+                        c.alicuotaIslr !== undefined && c.alicuotaIslr !== null
+                            ? String(Number(c.alicuotaIslr))
+                            : '0'
+                    );
                     setEstado(c.estado || 'Activo');
                     setIdVehiculoHabitual(c.idVehiculoHabitual || '');
                 }
@@ -349,6 +356,12 @@ export default function ConductoresRegistroCompleto() {
             return;
         }
 
+        const alicuotaIslrVal = alicuotaIslr.trim() === '' ? 0 : Number(alicuotaIslr);
+        if (!Number.isFinite(alicuotaIslrVal) || alicuotaIslrVal < 0 || alicuotaIslrVal > 100) {
+            setErrorGlobal('La Alícuota ISLR (AR-I) debe ser un porcentaje válido entre 0 y 100');
+            return;
+        }
+
         setGuardando(true);
         try {
             const payload: ConductorFormData = {
@@ -386,6 +399,7 @@ export default function ConductoresRegistroCompleto() {
                 banco: banco.trim() || undefined,
                 nroCuenta: nroCuenta.trim() || undefined,
                 pagoMovil: pagoMovil.trim() || undefined,
+                alicuotaIslr: Number(alicuotaIslrVal.toFixed(2)),
 
                 estado: estado || 'Activo',
                 idVehiculoHabitual: idVehiculoHabitual && idVehiculoHabitual.trim() !== ''
@@ -1098,8 +1112,8 @@ export default function ConductoresRegistroCompleto() {
                                 </span>
                             </div>
 
-                            {/* Fila 1: Banco, Cuenta, Pago Móvil */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            {/* Fila 1: Banco, Cuenta, Pago Móvil, Alícuota ISLR */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                                 <div>
                                     <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
                                         Banco Receptor
@@ -1147,9 +1161,27 @@ export default function ConductoresRegistroCompleto() {
                                         type="text"
                                         value={pagoMovil}
                                         onChange={(e) => setPagoMovil(e.target.value)}
-                                        onKeyDown={(e) => handleKeyDownNext(e, estadoRef)}
+                                        onKeyDown={(e) => handleKeyDownNext(e, alicuotaIslrRef)}
                                         placeholder="0414-7892011"
                                         className="w-full px-3.5 py-2.5 bg-[#f8fafc] hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 rounded-xl text-xs font-semibold text-slate-900 placeholder-slate-400 outline-none transition"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                                        Alícuota ISLR (% AR-I)
+                                    </label>
+                                    <input
+                                        ref={alicuotaIslrRef}
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        max="100"
+                                        value={alicuotaIslr}
+                                        onChange={(e) => setAlicuotaIslr(e.target.value)}
+                                        onKeyDown={(e) => handleKeyDownNext(e, estadoRef)}
+                                        placeholder="0.00"
+                                        className="w-full px-3.5 py-2.5 bg-[#f8fafc] hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 rounded-xl text-xs font-mono font-bold text-slate-900 placeholder-slate-400 outline-none transition"
                                     />
                                 </div>
                             </div>

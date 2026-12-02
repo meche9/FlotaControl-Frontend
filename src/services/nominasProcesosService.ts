@@ -40,7 +40,7 @@ export interface NominaDeduccionItem {
   idDeducciones: string;
   idNomina: string;
   descripcion: string;
-  tipocalculo: 'monto_fijo' | 'porcentaje';
+  tipocalculo: 'monto_fijo' | 'porcentaje' | 'ISLR';
   valor: number | string;
   moneda: string;
   activo: boolean;

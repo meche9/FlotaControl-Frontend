@@ -65,6 +65,7 @@ export interface Conductor {
   banco?: string | null;
   nroCuenta?: string | null;
   pagoMovil?: string | null;
+  alicuotaIslr?: number | string;
 
   estado: ConductorEstado;
   idVehiculoHabitual?: string | null;
@@ -119,6 +120,7 @@ export interface ConductorFormData {
   banco?: string;
   nroCuenta?: string;
   pagoMovil?: string;
+  alicuotaIslr?: number;
 
   estado?: ConductorEstado;
   idVehiculoHabitual?: string | null;

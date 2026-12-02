@@ -114,6 +114,7 @@ export interface GuiaProgramada {
   montoGasoil?: number | string | null;
   estadoFacturacion: string;
   fechaFacturacion?: string | null;
+  nroFactura?: string | null;
   estadoOrden: string;
   fisico: boolean;
   observaciones: string | null;
@@ -166,6 +167,7 @@ export interface GuiaProgramada {
     banco?: string | null;
     nroCuenta?: string | null;
     pagoMovil?: string | null;
+    alicuotaIslr?: number | string;
     idVehiculoHabitual?: string | null;
     vehiculoHabitual?: {
       idVehiculo: string;
@@ -333,6 +335,16 @@ export const programacionService = {
   },
 
   /**
+   * Elimina una plancha de retorno no facturada de guias_viajes.
+   */
+  async eliminarViajeRetorno(idOrden: string): Promise<{ success: boolean; idOrden: string; nroTransporte?: string | null }> {
+    const response = await api.delete<{ success: boolean; idOrden: string; nroTransporte?: string | null }>(
+      `/schedules/retorno/${idOrden}`,
+    );
+    return response.data;
+  },
+
+  /**
    * Obtiene los recargos guardados de una guía en guias_viajes_recargos.
    */
   async getRecargosViaje(idOrden: string): Promise<GuiaViajeRecargoItem[]> {
@@ -421,6 +433,24 @@ export const programacionService = {
       montoAnticipoConductor,
       moneda,
       ...(montoGasoil !== undefined ? { montoGasoil } : {}),
+    });
+    return response.data;
+  },
+
+  /**
+   * Actualiza el estado de facturación, fecha de facturación y número de factura de una orden de viaje en guias_viajes.
+   */
+  async actualizarFacturacion(
+    idOrden: string,
+    estadoFacturacion: 'Sin_Facturar' | 'Facturado' | 'Cobrado',
+    fechaFacturacion: string | null,
+    nroFactura?: string | null,
+  ): Promise<GuiaProgramada> {
+    const response = await api.patch<GuiaProgramada>('/schedules/actualizar-facturacion', {
+      idOrden,
+      estadoFacturacion,
+      fechaFacturacion,
+      nroFactura: nroFactura ?? null,
     });
     return response.data;
   },

@@ -315,6 +315,7 @@ export default function Conductores() {
       'Hub Operativo',
       'Tipo de Sangre',
       'Estado Civil',
+      'Alícuota ISLR (%)',
     ];
 
     const rows = conductores.map((c) => [
@@ -328,6 +329,7 @@ export default function Conductores() {
       `"${c.estadoCiudadMunicipio || 'Sede Valencia'}"`,
       `"${c.tipoSangre || ''}"`,
       `"${c.estadoCivil ? ESTADO_CIVIL_LABELS[c.estadoCivil] : ''}"`,
+      `"${Number(c.alicuotaIslr ?? 0).toFixed(2)}"`,
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -1677,6 +1679,16 @@ export default function Conductores() {
                   <span className="text-[10px] text-slate-400 font-bold uppercase block">Pago Móvil Asociado</span>
                   <span className="font-bold font-mono text-slate-900">
                     {selectedConductor.pagoMovil || selectedConductor.telefono}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Alícuota ISLR (AR-I)</span>
+                  <span className="font-bold font-mono text-slate-900">
+                    {Number(selectedConductor.alicuotaIslr ?? 0).toLocaleString('es-VE', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    %
                   </span>
                 </div>
               </div>
