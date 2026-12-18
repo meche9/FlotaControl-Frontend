@@ -262,11 +262,27 @@ function construirLiquidacionDesdeViajes(
     const lista = Array.from(agrupado.values());
     const maxViajes = lista.reduce((max, item) => Math.max(max, item.viajes), 0);
 
+    const ID_DEDUCCION_EXCLUIDA_CEDULA_E =
+        '50e3186a-ee61-11f1-9590-5a40ff6b54b2';
+
     const calcularDeduccion = (
         regla: NominaDeduccionItem | undefined,
         baseCalculoUsd: number,
         porcentajeDefecto: number,
+        cedulaConductor: string,
     ): number => {
+        const cedulaIniciaConE = String(cedulaConductor || '')
+            .trim()
+            .toUpperCase()
+            .startsWith('E');
+        if (
+            cedulaIniciaConE &&
+            String(regla?.idDeducciones || '')
+                .trim()
+                .toLowerCase() === ID_DEDUCCION_EXCLUIDA_CEDULA_E
+        ) {
+            return 0;
+        }
         if (regla) {
             const val = Number(regla.valor) || 0;
             if (regla.tipocalculo === 'porcentaje') {
@@ -287,9 +303,9 @@ function construirLiquidacionDesdeViajes(
             const totReembUsd = redondearMoneda(peajesUsd + caletasUsd + otrosUsd);
 
             // Deducciones de ley calculadas sobre el devengado de fletes (o según reglas de nominas_deducciones)
-            const ssoUsd = calcularDeduccion(reglaSso, totalFletesUsd, 0.04);
-            const lphUsd = calcularDeduccion(reglaLph, totalFletesUsd, 0.01);
-            const islrUsd = calcularDeduccion(reglaIslr, totalFletesUsd, 0.03);
+            const ssoUsd = calcularDeduccion(reglaSso, totalFletesUsd, 0.04, item.cedula);
+            const lphUsd = calcularDeduccion(reglaLph, totalFletesUsd, 0.01, item.cedula);
+            const islrUsd = calcularDeduccion(reglaIslr, totalFletesUsd, 0.03, item.cedula);
             const totDeducUsd = redondearMoneda(ssoUsd + lphUsd + islrUsd);
 
             const netoPagarUsd = redondearMoneda(

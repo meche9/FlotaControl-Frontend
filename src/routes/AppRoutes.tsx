@@ -21,6 +21,7 @@ import AsignacionConductores from '../pages/viajes/AsignacionConductores';
 import AsignacionRecursos from '../pages/viajes/AsignacionRecursos';
 import ProcesosNominaListado from '../pages/nominas/ProcesosNominaListado';
 import NominaConductor from '../pages/nominas/NominaConductor';
+import ProformasSubMenu from '../pages/proformas/ProformasSubMenu';
 import PaginaEnConstruccion from '../componentes/common/PaginaEnConstruccion';
 
 export default function AppRoutes() {
@@ -86,7 +87,7 @@ export default function AppRoutes() {
                         <Route path="/asignacion-recursos" element={<AsignacionRecursos />} />
 
                         {/* Financiero */}
-                        <Route path="/proformas" element={<PaginaEnConstruccion titulo="Proformas" descripcion="Generación y gestión de proformas de liquidación de fletes." />} />
+                        <Route path="/proformas" element={<ProformasSubMenu />} />
                         <Route path="/nominas" element={<ProcesosNominaListado />} />
                         <Route path="/nominas/procesos" element={<ProcesosNominaListado />} />
                         <Route path="/nominas/conductor" element={<NominaConductor />} />
