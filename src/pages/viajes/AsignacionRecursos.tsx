@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
     Truck,
     Calendar,
@@ -307,6 +307,9 @@ export default function AsignacionRecursos() {
     const [planchaBaseAdicional, setPlanchaBaseAdicional] = useState<ViajeFleteItem | null>(null);
     const [nroTransporteRetorno, setNroTransporteRetorno] = useState<string>('');
     const [puntoRegresoSeleccionado, setPuntoRegresoSeleccionado] = useState<string>('');
+    const [showPuntoRegresoDropdown, setShowPuntoRegresoDropdown] = useState<boolean>(false);
+    const [busquedaPuntoRegreso, setBusquedaPuntoRegreso] = useState<string>('');
+    const puntoRegresoDropdownRef = useRef<HTMLDivElement>(null);
     const [montoRetorno, setMontoRetorno] = useState<string>('0');
     const [observacionRetorno, setObservacionRetorno] = useState<string>('Retorno de Plancha en vacío');
     const [guardandoRetorno, setGuardandoRetorno] = useState<boolean>(false);
@@ -546,6 +549,41 @@ export default function AsignacionRecursos() {
         }
         return list;
     }, [puntos, viajeSeleccionadoRetorno, idClienteRetorno]);
+
+    const puntosClienteRetornoFiltrados = useMemo(() => {
+        const q = normalizarTextoPunto(busquedaPuntoRegreso);
+        if (!q) return puntosClienteRetorno;
+        return puntosClienteRetorno.filter((p) => {
+            const nombreNorm = normalizarTextoPunto(p.nombreSede);
+            const ciudadNorm = normalizarTextoPunto(p.ciudad);
+            return nombreNorm.includes(q) || ciudadNorm.includes(q);
+        });
+    }, [puntosClienteRetorno, busquedaPuntoRegreso]);
+
+    const puntoRegresoActualObj = useMemo(() => {
+        return puntosClienteRetorno.find((p) => p.idPunto === puntoRegresoSeleccionado) || null;
+    }, [puntosClienteRetorno, puntoRegresoSeleccionado]);
+
+    useEffect(() => {
+        if (!modalRetornoAbierto) {
+            setShowPuntoRegresoDropdown(false);
+            setBusquedaPuntoRegreso('');
+        }
+    }, [modalRetornoAbierto]);
+
+    useEffect(() => {
+        const handleClickOutside = (e: MouseEvent) => {
+            if (puntoRegresoDropdownRef.current && !puntoRegresoDropdownRef.current.contains(e.target as Node)) {
+                setShowPuntoRegresoDropdown(false);
+            }
+        };
+        if (showPuntoRegresoDropdown) {
+            document.addEventListener('mousedown', handleClickOutside);
+        }
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+        };
+    }, [showPuntoRegresoDropdown]);
 
     // ==========================================================================
     // MODAL 3: ASIGNACIÓN DE RECURSOS (MACK & BATEA)
@@ -3415,22 +3453,89 @@ export default function AsignacionRecursos() {
                                             {puntosClienteRetorno.length} disponibles
                                         </span>
                                     </div>
-                                    <select
-                                        value={puntoRegresoSeleccionado}
-                                        onChange={(e) => handleChangePuntoRegreso(e.target.value)}
-                                        className="w-full bg-orange-50/30 hover:bg-white focus:bg-white border border-orange-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 rounded-lg px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 focus:outline-hidden transition cursor-pointer"
-                                    >
-                                        {puntosClienteRetorno.length === 0 ? (
-                                            <option value="">No hay puntos de carga/descarga registrados para este cliente</option>
-                                        ) : (
-                                            puntosClienteRetorno.map((p) => (
-                                                <option key={p.idPunto} value={p.idPunto}>
-                                                    {p.idPunto === viajeSeleccionadoRetorno.idPuntoOrigen ? '★ [ORIGEN INICIAL] ' : ''}
-                                                    [{p.codigoPuntoc || 'PTO'}] {p.nombreSede} {p.ciudad ? `(${p.ciudad})` : ''} {p.tipoPunto ? `• ${p.tipoPunto}` : ''}
-                                                </option>
-                                            ))
+                                    <div className="relative" ref={puntoRegresoDropdownRef}>
+                                        <div
+                                            onClick={() => {
+                                                if (puntosClienteRetorno.length > 0) {
+                                                    setShowPuntoRegresoDropdown((prev) => !prev);
+                                                }
+                                            }}
+                                            className={`w-full rounded-lg border px-3 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold transition ${puntosClienteRetorno.length === 0
+                                                ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                                                : 'bg-orange-50/30 hover:bg-white border-orange-300 hover:border-orange-500 text-slate-900 cursor-pointer'
+                                                }`}
+                                            title={puntoRegresoActualObj?.nombreSede || 'Seleccionar punto de regreso'}
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0 flex-1 pr-1">
+                                                <MapPin className={`w-4 h-4 shrink-0 ${puntosClienteRetorno.length === 0 ? 'text-slate-400' : 'text-orange-500'}`} />
+                                                <span className="leading-snug break-words text-left">
+                                                    {puntosClienteRetorno.length === 0
+                                                        ? 'No hay puntos de carga/descarga registrados para este cliente'
+                                                        : (puntoRegresoActualObj?.nombreSede || 'Seleccionar punto de regreso')}
+                                                </span>
+                                            </div>
+                                            {puntosClienteRetorno.length > 0 && (
+                                                <ChevronDown className={`w-4 h-4 text-orange-500 shrink-0 transition-transform duration-200 ${showPuntoRegresoDropdown ? 'rotate-180' : ''}`} />
+                                            )}
+                                        </div>
+
+                                        {showPuntoRegresoDropdown && puntosClienteRetorno.length > 0 && (
+                                            <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-orange-200 rounded-xl shadow-xl z-50 p-2 text-xs animate-in fade-in zoom-in-95 duration-150">
+                                                <div className="relative mb-2">
+                                                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Buscar punto de regreso..."
+                                                        value={busquedaPuntoRegreso}
+                                                        onChange={(e) => setBusquedaPuntoRegreso(e.target.value)}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="w-full bg-slate-50 pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-orange-500 outline-hidden transition"
+                                                        autoFocus
+                                                    />
+                                                </div>
+
+                                                <div className="max-h-52 overflow-y-auto space-y-1 pr-0.5">
+                                                    {puntosClienteRetornoFiltrados.map((p) => {
+                                                        const isSelected = p.idPunto === puntoRegresoSeleccionado;
+                                                        return (
+                                                            <div
+                                                                key={p.idPunto}
+                                                                onClick={() => {
+                                                                    handleChangePuntoRegreso(p.idPunto);
+                                                                    setShowPuntoRegresoDropdown(false);
+                                                                    setBusquedaPuntoRegreso('');
+                                                                }}
+                                                                className={`px-2.5 py-2 rounded-lg cursor-pointer transition flex items-center justify-between gap-2 ${isSelected
+                                                                    ? 'bg-orange-50 border border-orange-200/80 text-orange-950 font-bold'
+                                                                    : 'hover:bg-slate-50 text-slate-700 font-semibold'
+                                                                    }`}
+                                                            >
+                                                                <div className="flex items-center gap-2 min-w-0 pr-1">
+                                                                    <MapPin className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-orange-600' : 'text-slate-400'}`} />
+                                                                    <span className="leading-snug break-words text-left">
+                                                                        {p.nombreSede}
+                                                                    </span>
+                                                                </div>
+                                                                {isSelected ? (
+                                                                    <CheckCircle2 className="w-4 h-4 text-orange-600 shrink-0" />
+                                                                ) : (
+                                                                    <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                                                                        Seleccionar
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+
+                                                    {puntosClienteRetornoFiltrados.length === 0 && (
+                                                        <div className="p-3 text-center text-xs text-slate-400 font-medium">
+                                                            No se encontraron puntos con "{busquedaPuntoRegreso}"
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
                                         )}
-                                    </select>
+                                    </div>
                                     <p className="text-[11px] text-orange-800/80 font-medium">
                                         Puntos de carga y descarga vinculados exclusivamente a este cliente.
                                     </p>
