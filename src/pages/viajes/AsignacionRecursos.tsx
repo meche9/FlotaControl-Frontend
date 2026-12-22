@@ -15,10 +15,15 @@ import {
     Check,
     AlertCircle,
     ChevronDown,
+    ChevronRight,
+    ChevronsDownUp,
+    ChevronsUpDown,
     MessageSquare,
     Sparkles,
     Coins,
     RefreshCw,
+    Repeat2,
+    Link2,
     Building2,
     Pencil,
     Banknote,
@@ -228,6 +233,9 @@ export default function AsignacionRecursos() {
     const [busqueda, setBusqueda] = useState<string>('');
     const [excluirCancelados, setExcluirCancelados] = useState<boolean>(true);
     const [filtroFisico, setFiltroFisico] = useState<'todos' | 'true' | 'false'>('todos');
+    const [filtroTipoRegistro, setFiltroTipoRegistro] = useState<'todos' | 'con_plancha' | 'sin_plancha' | 'solo_planchas'>('todos');
+    const [gruposContraidos, setGruposContraidos] = useState<Set<string>>(() => new Set());
+    const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
 
     // Intervalo de fechas para auditoría (sin fecha predeterminada)
     const [fechaInicio, setFechaInicio] = useState<string>('');
@@ -906,8 +914,18 @@ export default function AsignacionRecursos() {
         return ids;
     }, [viajes]);
 
+    // Índice rápido por idOrden para localizar el viaje padre incluso si está fuera del filtro actual
+    const viajesPorId = useMemo(() => {
+        const mapa = new Map<string, ViajeFleteItem>();
+        for (const v of viajes) {
+            mapa.set(v.idOrden, v);
+        }
+        return mapa;
+    }, [viajes]);
+
     // Agrupamiento: Coloca los viajes de retorno inmediatamente después de su viaje inicial
-    const viajesOrdenadosJerarquicos = useMemo(() => {
+    // y construye unidades operativas (Viaje + sus Planchas) para renderizado visual cohesionado
+    const gruposOperativos = useMemo(() => {
         const padres: ViajeFleteItem[] = [];
         const retornosPorPadre = new Map<string, ViajeFleteItem[]>();
         const retornosHuerfanos: ViajeFleteItem[] = [];
@@ -965,41 +983,197 @@ export default function AsignacionRecursos() {
         padres.sort(compararPorFechaConductorYKm);
         retornosHuerfanos.sort(compararPorFechaConductorYKm);
 
-        const resultado: Array<{ viaje: ViajeFleteItem; esSubFila: boolean }> = [];
+        interface PlanchaEnGrupo {
+            viaje: ViajeFleteItem;
+            ordenEnGrupo: number;
+            totalEnGrupo: number;
+            esAdicional: boolean;
+            padreDirecto: ViajeFleteItem | null;
+            esHuerfana: boolean;
+        }
+
+        interface GrupoOperativo {
+            groupId: string;
+            padre: ViajeFleteItem | null;
+            planchas: PlanchaEnGrupo[];
+            totalFletePlanchas: number;
+        }
+
+        const grupos: GrupoOperativo[] = [];
 
         for (const p of padres) {
-            resultado.push({ viaje: p, esSubFila: false });
             const retornos = (retornosPorPadre.get(p.idOrden) || []).slice().sort((a, b) => {
                 const esAdicA = (a.observaciones || '').includes('[PLANCHA_ADICIONAL') ? 1 : 0;
                 const esAdicB = (b.observaciones || '').includes('[PLANCHA_ADICIONAL') ? 1 : 0;
                 return esAdicA - esAdicB;
             });
+
+            const listaPlanchasPlanas: ViajeFleteItem[] = [];
             for (const r of retornos) {
-                resultado.push({ viaje: r, esSubFila: true });
+                listaPlanchasPlanas.push(r);
                 const subRetornos = retornosPorPadre.get(r.idOrden) || [];
                 for (const sr of subRetornos) {
-                    resultado.push({ viaje: sr, esSubFila: true });
+                    listaPlanchasPlanas.push(sr);
                 }
             }
+
+            const totalEnGrupo = listaPlanchasPlanas.length;
+            const planchasEnGrupo: PlanchaEnGrupo[] = listaPlanchasPlanas.map((pl, idx) => ({
+                viaje: pl,
+                ordenEnGrupo: idx + 1,
+                totalEnGrupo,
+                esAdicional: (pl.observaciones || '').includes('[PLANCHA_ADICIONAL') || idx > 0,
+                padreDirecto: p,
+                esHuerfana: false,
+            }));
+
+            const totalFletePlanchas = listaPlanchasPlanas.reduce((acc, pl) => acc + Number(pl.fleteBase || 0), 0);
+
+            grupos.push({
+                groupId: p.idOrden,
+                padre: p,
+                planchas: planchasEnGrupo,
+                totalFletePlanchas,
+            });
         }
 
-        // Agregar retornos sin padre identificado al final
+        // Agregar retornos sin padre presente en el filtro actual
         for (const r of retornosHuerfanos) {
-            resultado.push({ viaje: r, esSubFila: true });
+            const padreReal = r.idOrdenPadre ? viajesPorId.get(r.idOrdenPadre) || null : null;
+            grupos.push({
+                groupId: `huerfana-${r.idOrden}`,
+                padre: null,
+                planchas: [
+                    {
+                        viaje: r,
+                        ordenEnGrupo: 1,
+                        totalEnGrupo: 1,
+                        esAdicional: (r.observaciones || '').includes('[PLANCHA_ADICIONAL'),
+                        padreDirecto: padreReal,
+                        esHuerfana: true,
+                    },
+                ],
+                totalFletePlanchas: Number(r.fleteBase || 0),
+            });
         }
 
-        return resultado;
-    }, [viajesFiltrados, rutasCatalogo]);
+        return grupos;
+    }, [viajesFiltrados, rutasCatalogo, viajesPorId]);
+
+    // Contadores de vista por tipo de registro (Viajes vs Planchas)
+    const conteosTipoRegistro = useMemo(() => {
+        let totalViajes = 0;
+        let totalPlanchas = 0;
+        let gruposConPlancha = 0;
+        let gruposSinPlancha = 0;
+
+        for (const g of gruposOperativos) {
+            if (g.padre) {
+                totalViajes += 1;
+                if (g.planchas.length > 0) {
+                    gruposConPlancha += 1;
+                } else {
+                    gruposSinPlancha += 1;
+                }
+            }
+            totalPlanchas += g.planchas.length;
+        }
+
+        return {
+            todos: totalViajes + totalPlanchas,
+            totalViajes,
+            totalPlanchas,
+            gruposConPlancha,
+            gruposSinPlancha,
+        };
+    }, [gruposOperativos]);
+
+    // Grupos filtrados según el selector de vista (Todos / Con Plancha / Sin Plancha / Solo Planchas)
+    const gruposVisibles = useMemo(() => {
+        if (filtroTipoRegistro === 'todos') return gruposOperativos;
+        if (filtroTipoRegistro === 'con_plancha') {
+            return gruposOperativos.filter((g) => g.padre !== null && g.planchas.length > 0);
+        }
+        if (filtroTipoRegistro === 'sin_plancha') {
+            return gruposOperativos.filter((g) => g.padre !== null && g.planchas.length === 0);
+        }
+        // solo_planchas: mostrar cada plancha de forma independiente con su referencia al viaje padre
+        return gruposOperativos.flatMap((g) =>
+            g.planchas.map((pl) => ({
+                groupId: `solo-plancha-${pl.viaje.idOrden}`,
+                padre: null,
+                planchas: [
+                    {
+                        ...pl,
+                        ordenEnGrupo: pl.ordenEnGrupo,
+                        totalEnGrupo: pl.totalEnGrupo,
+                        esHuerfana: true,
+                    },
+                ],
+                totalFletePlanchas: Number(pl.viaje.fleteBase || 0),
+            }))
+        );
+    }, [gruposOperativos, filtroTipoRegistro]);
+
+    const resumenFilasVisibles = useMemo(() => {
+        let cantViajes = 0;
+        let cantPlanchas = 0;
+        for (const g of gruposVisibles) {
+            if (g.padre) cantViajes += 1;
+            cantPlanchas += g.planchas.length;
+        }
+        return {
+            cantViajes,
+            cantPlanchas,
+            total: cantViajes + cantPlanchas,
+        };
+    }, [gruposVisibles]);
+
+    const idsGruposConPlanchaVisibles = useMemo(() => {
+        return gruposVisibles
+            .filter((g) => g.padre !== null && g.planchas.length > 0)
+            .map((g) => g.groupId);
+    }, [gruposVisibles]);
+
+    const todosGruposContraidos = useMemo(() => {
+        if (idsGruposConPlanchaVisibles.length === 0) return false;
+        return idsGruposConPlanchaVisibles.every((id) => gruposContraidos.has(id));
+    }, [idsGruposConPlanchaVisibles, gruposContraidos]);
+
+    const toggleGrupoContraido = (groupId: string) => {
+        setGruposContraidos((prev) => {
+            const next = new Set(prev);
+            if (next.has(groupId)) {
+                next.delete(groupId);
+            } else {
+                next.add(groupId);
+            }
+            return next;
+        });
+    };
+
+    const toggleTodosGruposPlanchas = () => {
+        if (todosGruposContraidos) {
+            setGruposContraidos(new Set());
+        } else {
+            setGruposContraidos(new Set(idsGruposConPlanchaVisibles));
+        }
+    };
 
     // Contadores de KPIs
     const conteoKPI = useMemo(() => {
-        const activas = viajes.filter((v) => v.estadoOrden?.toLowerCase() !== 'cancelado').length;
+        const noCanceladas = viajes.filter((v) => v.estadoOrden?.toLowerCase() !== 'cancelado');
+        const activas = noCanceladas.length;
+        const viajesPrincipales = noCanceladas.filter((v) => !v.esRetorno).length;
+        const planchas = noCanceladas.filter((v) => v.esRetorno).length;
         const programadas = viajes.filter((v) => v.estadoOrden?.toLowerCase() === 'programado').length;
         const transito = viajes.filter((v) => v.estadoOrden?.toLowerCase().includes('tránsito') || v.estadoOrden?.toLowerCase().includes('ruta')).length;
         const anden = viajes.filter((v) => v.estadoOrden?.toLowerCase().includes('andén') || v.estadoOrden?.toLowerCase().includes('origen')).length;
 
         return {
             activas,
+            viajesPrincipales,
+            planchas,
             programadas,
             transito,
             anden,
@@ -1013,7 +1187,7 @@ export default function AsignacionRecursos() {
         let totalUSD = 0;
         let cantidadConAnticipo = 0;
 
-        for (const { viaje } of viajesOrdenadosJerarquicos) {
+        const acumularViaje = (viaje: ViajeFleteItem) => {
             const monto = Number(viaje.montoAnticipoConductor || 0) + Number(viaje.montoGasoil || 0);
             if (!isNaN(monto) && monto > 0) {
                 totalGeneral += monto;
@@ -1024,6 +1198,13 @@ export default function AsignacionRecursos() {
                     totalBs += monto;
                 }
             }
+        };
+
+        for (const grupo of gruposVisibles) {
+            if (grupo.padre) acumularViaje(grupo.padre);
+            for (const pl of grupo.planchas) {
+                acumularViaje(pl.viaje);
+            }
         }
 
         return {
@@ -1032,7 +1213,7 @@ export default function AsignacionRecursos() {
             totalUSD,
             cantidadConAnticipo,
         };
-    }, [viajesOrdenadosJerarquicos]);
+    }, [gruposVisibles]);
 
     // ==========================================================================
     // CAMBIO RÁPIDO DE GUÍA FÍSICA (SWITCH)
@@ -2230,6 +2411,18 @@ export default function AsignacionRecursos() {
                             <span>{conteoKPI.activas} Activas</span>
                         </div>
 
+                        {/* Desglose Viajes vs Planchas */}
+                        <div className="flex items-center divide-x divide-slate-200 rounded-full bg-white border border-slate-200/90 text-xs shadow-2xs overflow-hidden">
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 font-bold">
+                                <span className="w-2 h-2 rounded-xs bg-slate-800" />
+                                <span>{conteoKPI.viajesPrincipales} Viajes</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50/80 text-emerald-800 font-bold">
+                                <CornerDownRight className="w-3 h-3 text-emerald-600 stroke-[2.5]" />
+                                <span>{conteoKPI.planchas} Planchas</span>
+                            </div>
+                        </div>
+
                         {/* Programadas */}
                         <div className="flex items-center px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold">
                             <span>{conteoKPI.programadas} Programadas</span>
@@ -2495,12 +2688,116 @@ export default function AsignacionRecursos() {
                 {/* TABLA PRINCIPAL DE ASIGNACIÓN & FLETES                            */}
                 {/* ================================================================= */}
                 <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    {/* Sub-barra operativa: Filtro por tipo de registro + Leyenda visual + Control de colapso */}
+                    <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                        {/* Segmentos de vista: Todos / Con Plancha / Sin Plancha / Solo Planchas */}
+                        <div className="flex flex-wrap items-center gap-1 bg-slate-200/60 p-1 rounded-xl">
+                            <button
+                                type="button"
+                                onClick={() => setFiltroTipoRegistro('todos')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${filtroTipoRegistro === 'todos'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                            >
+                                <span>Todos</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${filtroTipoRegistro === 'todos' ? 'bg-slate-100 text-slate-700' : 'bg-slate-300/60 text-slate-600'}`}>
+                                    {conteosTipoRegistro.todos}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setFiltroTipoRegistro('con_plancha')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${filtroTipoRegistro === 'con_plancha'
+                                    ? 'bg-emerald-600 text-white shadow-2xs'
+                                    : 'text-emerald-800 hover:bg-emerald-100/70'
+                                    }`}
+                            >
+                                <CornerDownRight className="w-3 h-3 stroke-[2.5]" />
+                                <span>Viajes con Plancha</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${filtroTipoRegistro === 'con_plancha' ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
+                                    {conteosTipoRegistro.gruposConPlancha}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setFiltroTipoRegistro('sin_plancha')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${filtroTipoRegistro === 'sin_plancha'
+                                    ? 'bg-slate-800 text-white shadow-2xs'
+                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                                    }`}
+                            >
+                                <span>Sin Plancha</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${filtroTipoRegistro === 'sin_plancha' ? 'bg-slate-700 text-slate-100' : 'bg-slate-300/60 text-slate-600'}`}>
+                                    {conteosTipoRegistro.gruposSinPlancha}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setFiltroTipoRegistro('solo_planchas')}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${filtroTipoRegistro === 'solo_planchas'
+                                    ? 'bg-teal-700 text-white shadow-2xs'
+                                    : 'text-teal-800 hover:bg-teal-100/70'
+                                    }`}
+                            >
+                                <Repeat2 className="w-3 h-3 stroke-[2.5]" />
+                                <span>Solo Planchas</span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${filtroTipoRegistro === 'solo_planchas' ? 'bg-teal-600 text-white' : 'bg-teal-100 text-teal-800'}`}>
+                                    {conteosTipoRegistro.totalPlanchas}
+                                </span>
+                            </button>
+                        </div>
+
+                        {/* Leyenda limpia + Botón expandir/contraer planchas */}
+                        <div className="flex flex-wrap items-center gap-3">
+                            <div className="hidden md:flex items-center gap-3 text-[11px] text-slate-500 font-medium">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-3 h-3 rounded-xs bg-white border border-slate-300 shadow-2xs" />
+                                    <span>Viaje</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-3 h-3 rounded-xs bg-[#e6f9f0] border-l-2 border-l-emerald-500 border border-emerald-200" />
+                                    <span>Plancha</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-3 h-3 rounded-xs bg-[#e6f6f7] border-l-2 border-l-teal-600 border border-teal-200" />
+                                    <span>Plancha +2</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-violet-400" />
+                                    <span>Guía física</span>
+                                </span>
+                            </div>
+
+                            {idsGruposConPlanchaVisibles.length > 0 && filtroTipoRegistro !== 'solo_planchas' && (
+                                <button
+                                    type="button"
+                                    onClick={toggleTodosGruposPlanchas}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/90 text-[11px] font-bold text-slate-600 hover:text-slate-900 shadow-2xs transition cursor-pointer"
+                                    title={todosGruposContraidos ? 'Expandir todas las planchas vinculadas' : 'Contraer todas las planchas vinculadas'}
+                                >
+                                    {todosGruposContraidos ? (
+                                        <>
+                                            <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-600" />
+                                            <span>Expandir planchas</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <ChevronsDownUp className="w-3.5 h-3.5 text-slate-500" />
+                                            <span>Contraer planchas</span>
+                                        </>
+                                    )}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
                     <div className="overflow-x-auto lg:overflow-x-visible">
                         <table className="w-full text-left border-collapse">
                             {/* Encabezados de Columna */}
                             <thead>
-                                <tr className="bg-[#fff9f4] border-b border-[#fed7aa]/50 text-[10px] xl:text-[11px] font-black tracking-wider text-slate-500 uppercase select-none">
-                                    <th className="py-3 px-2.5 xl:px-3.5 whitespace-nowrap">FECHA / SALIDA</th>
+                                <tr className="bg-[#fffaf5] border-b border-slate-200/90 text-[10px] xl:text-[11px] font-extrabold tracking-wider text-slate-500 uppercase select-none">
+                                    <th className="py-3 pl-4 pr-2.5 xl:pr-3.5 whitespace-nowrap">FECHA / TIPO</th>
                                     <th className="py-3 px-2.5 xl:px-3.5 whitespace-nowrap">Nº GUÍA / TRANSP.</th>
                                     <th className="py-3 px-2.5 xl:px-3.5">RUTA (ORIGEN — DESTINO)</th>
                                     <th className="py-3 px-2.5 xl:px-3.5">RECURSOS (MACK / BATEA)</th>
@@ -2510,9 +2807,9 @@ export default function AsignacionRecursos() {
                                 </tr>
                             </thead>
 
-                            {/* Cuerpo de Filas */}
-                            <tbody className="divide-y divide-slate-100 text-xs">
-                                {viajesOrdenadosJerarquicos.length === 0 ? (
+                            {/* Cuerpo Agrupado: Un <tbody> por cada unidad operativa (Viaje + sus Planchas) */}
+                            {gruposVisibles.length === 0 ? (
+                                <tbody>
                                     <tr>
                                         <td colSpan={7} className="py-12 text-center text-slate-400">
                                             <div className="flex flex-col items-center justify-center space-y-2.5">
@@ -2520,458 +2817,873 @@ export default function AsignacionRecursos() {
                                                 <span className="font-semibold text-slate-700 text-sm">
                                                     {!fechaInicio && !fechaFin && presetFecha === ''
                                                         ? 'Seleccione una fecha o rango para consultar los viajes'
-                                                        : `No se encontraron viajes en el intervalo ${formatearRangoLegible(fechaInicio, fechaFin, presetFecha)}`}
+                                                        : filtroTipoRegistro !== 'todos' && conteosTipoRegistro.todos > 0
+                                                            ? 'No hay registros que coincidan con el filtro de tipo seleccionado'
+                                                            : `No se encontraron viajes en el intervalo ${formatearRangoLegible(fechaInicio, fechaFin, presetFecha)}`}
                                                 </span>
                                                 <span className="text-xs text-slate-400 max-w-md">
                                                     {!fechaInicio && !fechaFin && presetFecha === ''
                                                         ? 'Utilice el selector de fechas superior (Hoy, Esta Semana, Este Mes o un intervalo personalizado) para cargar los viajes.'
-                                                        : 'Intente cambiar el intervalo de fechas o presione el botón inferior para auditar todos los registros disponibles.'}
+                                                        : filtroTipoRegistro !== 'todos' && conteosTipoRegistro.todos > 0
+                                                            ? 'Cambie el filtro superior a "Todos" para visualizar todos los viajes y planchas cargados.'
+                                                            : 'Intente cambiar el intervalo de fechas o presione el botón inferior para auditar todos los registros disponibles.'}
                                                 </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleAplicarPreset('todos')}
-                                                    className="mt-1 px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-                                                >
-                                                    Ver Todos los Viajes sin Filtro de Fecha
-                                                </button>
+                                                {filtroTipoRegistro !== 'todos' && conteosTipoRegistro.todos > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFiltroTipoRegistro('todos')}
+                                                        className="mt-1 px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                                                    >
+                                                        Mostrar Todos ({conteosTipoRegistro.todos})
+                                                    </button>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAplicarPreset('todos')}
+                                                        className="mt-1 px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                                                    >
+                                                        Ver Todos los Viajes sin Filtro de Fecha
+                                                    </button>
+                                                )}
                                             </div>
                                         </td>
                                     </tr>
-                                ) : (
-                                    viajesOrdenadosJerarquicos.map(({ viaje: trip, esSubFila }) => {
-                                        const cantRecargos = (trip.guiasViajesRecargos || []).length;
-                                        const tieneRecargos = cantRecargos > 0;
-                                        const tieneAnticipoBase = Number(trip.montoAnticipoConductor || 0) > 0;
-                                        const tieneGasoil = Number(trip.montoGasoil || 0) > 0;
-                                        const tieneAnticipo = tieneAnticipoBase || tieneGasoil;
-                                        const esFacturado =
-                                            trip.estadoFacturacion === 'Facturado' ||
-                                            trip.estadoFacturacion === 'Cobrado';
-                                        const fechaFacturacionLegible = trip.fechaFacturacion
-                                            ? formatearFechaHora(trip.fechaFacturacion).fecha
-                                            : '';
-                                        const tienePlanchaAsignada = padresConPlancha.has(trip.idOrden);
-                                        const esPlanchaAdicional = (trip.observaciones || '').includes('[PLANCHA_ADICIONAL');
-                                        const tieneHijaAdicional = viajes.some(
-                                            (v) => v.esRetorno && v.idOrdenPadre === trip.idOrden
-                                        );
-                                        const planchasDelPadre = trip.idOrdenPadre
-                                            ? viajes.filter((v) => v.esRetorno && v.idOrdenPadre === trip.idOrdenPadre)
-                                            : [];
-                                        const llevaPlanchaAdicional =
-                                            esPlanchaAdicional || tieneHijaAdicional || planchasDelPadre.length > 1;
+                                </tbody>
+                            ) : (
+                                gruposVisibles.map((grupo, grupoIdx) => {
+                                    const tienePlanchasEnGrupo = grupo.planchas.length > 0;
+                                    const estaContraido = grupo.padre !== null && gruposContraidos.has(grupo.groupId);
+                                    const isGroupHovered = hoveredGroupId === grupo.groupId;
+                                    const grupoAnterior = grupoIdx > 0 ? gruposVisibles[grupoIdx - 1] : null;
+                                    const separadorFuerte =
+                                        grupoIdx > 0 &&
+                                        (tienePlanchasEnGrupo || (grupoAnterior?.planchas.length ?? 0) > 0);
 
-                                        return (
-                                            <tr
-                                                key={trip.idOrden}
-                                                className={`transition-colors duration-150 ${trip.fisico
-                                                    ? esSubFila
-                                                        ? 'bg-purple-100/90 hover:bg-purple-200/70 border-l-4 border-l-emerald-600'
-                                                        : 'bg-purple-100/90 hover:bg-purple-200/70 border-l-4 border-l-purple-500'
-                                                    : esSubFila
-                                                        ? 'bg-emerald-50/85 hover:bg-emerald-100/50 border-l-4 border-l-emerald-600'
-                                                        : 'hover:bg-slate-50/80'
-                                                    }`}
-                                            >
-                                                {/* 1. FECHA / SALIDA */}
-                                                <td className="py-3 px-2.5 xl:px-3.5 align-middle whitespace-nowrap">
-                                                    {esSubFila ? (
-                                                        <div className="flex items-center space-x-1.5">
-                                                            <CornerDownRight className="w-3.5 h-3.5 text-emerald-600 shrink-0 stroke-[2.5]" />
-                                                            <div className="font-black text-emerald-900 text-xs">
+                                    const parentTrip = grupo.padre;
+
+                                    return (
+                                        <tbody
+                                            key={grupo.groupId}
+                                            onMouseEnter={() => setHoveredGroupId(grupo.groupId)}
+                                            onMouseLeave={() =>
+                                                setHoveredGroupId((prev) => (prev === grupo.groupId ? null : prev))
+                                            }
+                                            className={`text-xs transition-colors duration-150 ${separadorFuerte
+                                                ? 'border-t-2 border-slate-200/85'
+                                                : grupoIdx > 0
+                                                    ? 'border-t border-slate-100'
+                                                    : ''
+                                                }`}
+                                        >
+                                            {/* ================================================= */}
+                                            {/* FILA PRINCIPAL: VIAJE PADRE                       */}
+                                            {/* ================================================= */}
+                                            {parentTrip && (() => {
+                                                const trip = parentTrip;
+                                                const cantRecargos = (trip.guiasViajesRecargos || []).length;
+                                                const tieneRecargos = cantRecargos > 0;
+                                                const tieneAnticipoBase = Number(trip.montoAnticipoConductor || 0) > 0;
+                                                const tieneGasoil = Number(trip.montoGasoil || 0) > 0;
+                                                const tieneAnticipo = tieneAnticipoBase || tieneGasoil;
+                                                const esFacturado =
+                                                    trip.estadoFacturacion === 'Facturado' ||
+                                                    trip.estadoFacturacion === 'Cobrado';
+                                                const fechaFacturacionLegible = trip.fechaFacturacion
+                                                    ? formatearFechaHora(trip.fechaFacturacion).fecha
+                                                    : '';
+                                                const tienePlanchaAsignada = padresConPlancha.has(trip.idOrden);
+
+                                                const rowBgClass = isGroupHovered && tienePlanchasEnGrupo
+                                                    ? trip.fisico
+                                                        ? 'bg-gradient-to-r from-emerald-50/45 via-white to-violet-50/55'
+                                                        : 'bg-emerald-50/30'
+                                                    : trip.fisico
+                                                        ? 'bg-violet-50/40 hover:bg-violet-50/65'
+                                                        : 'bg-white hover:bg-slate-50/80';
+
+                                                return (
+                                                    <tr className={`transition-colors duration-150 ${rowBgClass}`}>
+                                                        {/* 1. FECHA / TIPO + RIEL DE CONEXIÓN */}
+                                                        <td className="relative py-3.5 pl-4 pr-2.5 xl:pr-3.5 align-middle whitespace-nowrap">
+                                                            {/* Riel lateral izquierdo continuo */}
+                                                            {tienePlanchasEnGrupo ? (
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`absolute left-0 w-[3.5px] transition-colors duration-150 ${estaContraido
+                                                                        ? 'inset-y-1.5 rounded-full'
+                                                                        : 'top-1.5 bottom-0 rounded-t-full'
+                                                                        } ${isGroupHovered ? 'bg-emerald-600' : 'bg-emerald-500'}`}
+                                                                />
+                                                            ) : trip.fisico ? (
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="absolute left-0 inset-y-2 w-[3px] rounded-full bg-violet-400/80"
+                                                                />
+                                                            ) : null}
+
+                                                            <div className="font-bold text-slate-900 text-xs leading-tight">
                                                                 {trip.fecha}
                                                             </div>
-                                                        </div>
-                                                    ) : (
-                                                        <div className="font-bold text-slate-900 text-xs">
-                                                            {trip.fecha}
-                                                        </div>
-                                                    )}
-                                                </td>
 
-                                                {/* 2. Nº GUÍA / TRANSPORTE */}
-                                                <td className="py-3 px-2.5 xl:px-3.5 align-middle whitespace-nowrap">
-                                                    <div className="flex items-center space-x-1">
-                                                        <span className="font-black text-slate-900 tracking-tight text-xs">
-                                                            {trip.nroTransporte}
-                                                        </span>
-                                                        {esSubFila && (
-                                                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-black text-[8px] tracking-wider uppercase shadow-2xs">
-                                                                {esPlanchaAdicional ? 'Plancha +2' : 'Plancha'}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[10px] text-slate-500 font-medium mt-0.5">
-                                                        Flete:{' '}
-                                                        <strong className="text-slate-800 font-bold">
-                                                            ${trip.fleteBase.toFixed(2)}
-                                                        </strong>
-                                                    </div>
-                                                    {tieneAnticipoBase && (
-                                                        <div className="text-[10px] text-teal-700 font-semibold mt-0.5">
-                                                            Anticipo:{' '}
-                                                            <strong className="font-extrabold">
-                                                                {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
-                                                                {Number(trip.montoAnticipoConductor).toLocaleString('es-VE', {
-                                                                    minimumFractionDigits: 2,
-                                                                    maximumFractionDigits: 2,
-                                                                })}
-                                                            </strong>
-                                                        </div>
-                                                    )}
-                                                    {tieneGasoil && (
-                                                        <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
-                                                            Gasoil:{' '}
-                                                            <strong className="font-extrabold">
-                                                                {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
-                                                                {Number(trip.montoGasoil).toLocaleString('es-VE', {
-                                                                    minimumFractionDigits: 2,
-                                                                    maximumFractionDigits: 2,
-                                                                })}
-                                                            </strong>
-                                                        </div>
-                                                    )}
-                                                    {esFacturado && (
-                                                        <div
-                                                            className="inline-flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md font-bold mt-1"
-                                                            title={[
-                                                                trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado',
-                                                                trip.nroFactura ? `Fact. #${trip.nroFactura}` : null,
-                                                                fechaFacturacionLegible ? `el ${fechaFacturacionLegible}` : null,
-                                                            ]
-                                                                .filter(Boolean)
-                                                                .join(' • ')}
-                                                        >
-                                                            <Receipt className="w-2.5 h-2.5 shrink-0" />
-                                                            <span>
-                                                                {trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado'}
-                                                                {trip.nroFactura ? ` #${trip.nroFactura}` : ''}
-                                                                {fechaFacturacionLegible ? ` • ${fechaFacturacionLegible}` : ''}
-                                                            </span>
-                                                        </div>
-                                                    )}
-                                                </td>
-
-                                                {/* 3. RUTA (ORIGEN — DESTINO) */}
-                                                <td className="py-1.5 px-2.5 xl:px-3.5 align-middle max-w-[160px] xl:max-w-[220px]">
-                                                    <div className="leading-tight space-y-0.5">
-                                                        {/* Origen */}
-                                                        <div className="flex items-center space-x-1.5 leading-tight" title={`[${trip.origenCodigo}] ${trip.origenNombre}`}>
-                                                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                                            <span className="font-semibold text-slate-800 text-[11px] xl:text-xs truncate">
-                                                                {trip.origenNombre}
-                                                            </span>
-                                                        </div>
-
-                                                        {/* Destino */}
-                                                        <div className="flex items-center space-x-1.5 leading-tight" title={`[${trip.destinoCodigo}] ${trip.destinoNombre}`}>
-                                                            <span className="h-1.5 w-1.5 rounded-full bg-slate-300 shrink-0" />
-                                                            <span className="text-slate-500 text-[11px] xl:text-xs font-normal truncate">
-                                                                {trip.destinoNombre}
-                                                            </span>
-                                                        </div>
-
-                                                        {/* Cliente en naranja suave y limpio (solo en viajes principales, no en plancha) */}
-                                                        {!esSubFila && !trip.esRetorno && trip.clienteNombre && (
-                                                            <div
-                                                                className="pl-3 text-[10px] font-medium text-orange-500 truncate leading-none pt-0.5 capitalize"
-                                                                title={trip.clienteNombre}
-                                                            >
-                                                                {trip.clienteNombre.toLowerCase()}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </td>
-
-                                                {/* 4. RECURSOS (MACK / BATEA) */}
-                                                <td className="py-3 px-2.5 xl:px-3.5 align-middle max-w-[140px] xl:max-w-[180px]">
-                                                    <div
-                                                        onClick={() => abrirModalRecursos(trip)}
-                                                        className="group cursor-pointer p-1 -m-1 rounded-xl hover:bg-slate-100/90 transition"
-                                                        title="Click para reasignar unidad Mack o Batea"
-                                                    >
-                                                        <div className="flex items-center space-x-1 font-bold text-slate-800 text-[11px] xl:text-xs group-hover:text-orange-600 transition">
-                                                            <Truck className="w-3.5 h-3.5 text-slate-600 group-hover:text-orange-500 shrink-0" />
-                                                            <span className="truncate">{trip.vehiculoMotrizNombre}</span>
-                                                        </div>
-                                                        <div className="text-[10px] text-slate-500 font-medium mt-0.5 truncate pl-4">
-                                                            {trip.acopladoNombre}
-                                                        </div>
-                                                    </div>
-                                                </td>
-
-                                                {/* 5. CONDUCTOR ASIGNADO */}
-                                                <td className="py-3 px-2.5 xl:px-3.5 align-middle max-w-[145px] xl:max-w-[180px]">
-                                                    <div className="flex items-center space-x-2">
-                                                        {/* Avatar Iniciales */}
-                                                        <div className="w-7 h-7 rounded-full bg-[#d1fae5] text-[#065f46] font-black text-[10px] flex items-center justify-center shrink-0 shadow-2xs">
-                                                            {trip.conductorIniciales}
-                                                        </div>
-                                                        <div className="min-w-0">
-                                                            <div className="font-bold text-slate-800 text-[11px] xl:text-xs truncate" title={trip.conductorNombre}>
-                                                                {trip.conductorNombre}
-                                                            </div>
-                                                            <div className="flex items-center space-x-1 text-[10px] text-slate-500 font-medium">
-                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                                                <span className="truncate">{trip.conductorEstado}</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </td>
-
-                                                {/* 6. GUÍA FÍSICA (SWITCH RÁPIDO CON ETIQUETA DEBAJO) */}
-                                                <td className="py-3 px-2 xl:px-3 align-middle text-center whitespace-nowrap">
-                                                    <div className="flex flex-col items-center justify-center gap-1">
-                                                        {/* Switch interactivo */}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleToggleFisico(trip.idOrden, trip.fisico)}
-                                                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30 ${trip.fisico ? 'bg-[#059669]' : 'bg-slate-300'
-                                                                }`}
-                                                            role="switch"
-                                                            aria-checked={trip.fisico}
-                                                            title={trip.fisico ? 'Guía física en archivo/recibida' : 'Pendiente de entrega de guía física'}
-                                                        >
-                                                            <span
-                                                                aria-hidden="true"
-                                                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${trip.fisico ? 'translate-x-4' : 'translate-x-0'
-                                                                    }`}
-                                                            />
-                                                        </button>
-
-                                                        {/* Label de estado físico debajo del switch */}
-                                                        <span
-                                                            className={`text-[9px] xl:text-[10px] font-bold select-none leading-tight text-center ${trip.fisico ? 'text-[#0b6641]' : 'text-slate-400'
-                                                                }`}
-                                                        >
-                                                            {trip.fisico ? 'Recibido' : 'Pendiente'}
-                                                        </span>
-                                                    </div>
-                                                </td>
-
-                                                {/* 7. ACCIONES RÁPIDAS: ANTICIPO + RECARGOS + SWITCH PLANCHA (O ICONOS EN PLANCHA) */}
-                                                <td className="py-3 px-2.5 xl:px-3.5 align-middle text-right whitespace-nowrap">
-                                                    {esSubFila || trip.esRetorno ? (
-                                                        <div className="inline-flex items-center justify-end gap-1.5 bg-white/80 border border-emerald-200/80 rounded-xl px-2 py-1 shadow-2xs">
-                                                            {/* Icono Facturar plancha */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalFactura(trip)}
-                                                                className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition transform hover:scale-105 active:scale-95 cursor-pointer ${esFacturado
-                                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                                                                    : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 border-transparent hover:border-indigo-200/80'
-                                                                    }`}
-                                                                title={
-                                                                    esFacturado
-                                                                        ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
-                                                                        : 'Asignar factura y marcar viaje como Facturado'
-                                                                }
-                                                            >
-                                                                <Receipt className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            {/* Icono Ver observaciones de la plancha */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    const obs = (trip.observaciones || '')
-                                                                        .replace(/^\[RETORNO_DE:[^\]]+\]\s*/i, '')
-                                                                        .trim() || 'Sin observaciones registradas.';
-                                                                    mostrarToast(`Nota Guía ${trip.nroTransporte}: ${obs}`, 'info');
-                                                                }}
-                                                                className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
-                                                                title="Ver observaciones de la plancha"
-                                                            >
-                                                                <MessageSquare className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            {/* Icono Editar Plancha */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalEditarRetorno(trip)}
-                                                                className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 hover:bg-emerald-100 border border-emerald-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
-                                                                title={`Editar datos de la plancha ${trip.nroTransporte}`}
-                                                            >
-                                                                <Pencil className="w-3.5 h-3.5 stroke-[2.2]" />
-                                                            </button>
-
-                                                            {/* Icono Plancha Adicional (+) */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalPlanchaAdicional(trip)}
-                                                                className={`inline-flex items-center justify-center gap-0.5 h-7 px-2 rounded-lg font-bold text-[10px] border transition transform hover:scale-105 active:scale-95 cursor-pointer ${llevaPlanchaAdicional
-                                                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                                                                    : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-slate-200 hover:border-emerald-300'
-                                                                    }`}
-                                                                title={
-                                                                    llevaPlanchaAdicional
-                                                                        ? `Lleva plancha adicional registrada — Click para agregar otra o ver bitácora (${trip.observaciones || ''})`
-                                                                        : 'Agregar plancha adicional (Doble Plancha)'
-                                                                }
-                                                            >
-                                                                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                                                {llevaPlanchaAdicional && (
-                                                                    <span className="text-[9px] font-extrabold leading-none">
-                                                                        2da
-                                                                    </span>
-                                                                )}
-                                                            </button>
-
-                                                            {/* Icono Eliminar Plancha (solo si no está facturada) */}
-                                                            {!esFacturado && (
+                                                            {tienePlanchasEnGrupo ? (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => abrirModalEliminarPlancha(trip)}
-                                                                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 hover:text-rose-700 bg-rose-50/70 hover:bg-rose-100 border border-rose-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
-                                                                    title={`Eliminar plancha ${trip.nroTransporte}`}
-                                                                >
-                                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    ) : (
-                                                        <div className="flex items-center justify-end space-x-1 xl:space-x-1.5">
-                                                            {/* Icono Asignar Factura / Marcar viaje como Facturado */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalFactura(trip)}
-                                                                className={`inline-flex items-center justify-center p-1 rounded-lg transition cursor-pointer ${esFacturado
-                                                                    ? 'text-indigo-700 bg-indigo-100 hover:bg-indigo-200/80 border border-indigo-200/90'
-                                                                    : 'text-slate-400 hover:text-indigo-700 hover:bg-indigo-50'
-                                                                    }`}
-                                                                title={
-                                                                    esFacturado
-                                                                        ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
-                                                                        : 'Asignar factura y marcar viaje como Facturado'
-                                                                }
-                                                            >
-                                                                <Receipt className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            {/* Icono Reasignar recursos de flota (Mack y Batea) */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalRecursos(trip)}
-                                                                className="hidden sm:inline-flex p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
-                                                                title="Reasignar recursos de flota (Mack y Batea)"
-                                                            >
-                                                                <ArrowRightLeft className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            {/* Icono de Mensajes / Notas rápidas */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    const obs = trip.observaciones || 'Sin observaciones registradas.';
-                                                                    mostrarToast(`Nota Guía ${trip.nroTransporte}: ${obs}`, 'info');
-                                                                }}
-                                                                className="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                                                                title="Ver observaciones del viaje"
-                                                            >
-                                                                <MessageSquare className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            {/* Botón Anticipo */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalAnticipo(trip)}
-                                                                className={`flex items-center justify-center space-x-1 px-2 xl:px-2.5 py-1.5 rounded-xl font-bold text-[11px] xl:text-xs transition transform hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer ${tieneAnticipo
-                                                                    ? 'bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white shadow-teal-600/25'
-                                                                    : 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-300 text-slate-700 border border-slate-200'
-                                                                    }`}
-                                                                title={
-                                                                    tieneAnticipo
-                                                                        ? `Anticipo: ${trip.monedaAnticipo === 'USD' ? '$' : 'Bs.'} ${Number(trip.montoAnticipoConductor || 0).toFixed(2)}${tieneGasoil ? ` | Gasoil: ${trip.monedaAnticipo === 'USD' ? '$' : 'Bs.'} ${Number(trip.montoGasoil || 0).toFixed(2)}` : ''}`
-                                                                        : 'Registrar anticipo transferido al conductor'
-                                                                }
-                                                            >
-                                                                <Banknote className="w-3.5 h-3.5 shrink-0" />
-                                                                <span>Anticipo</span>
-                                                                {tieneAnticipo && (
-                                                                    <Check className="w-3 h-3 stroke-[3] text-teal-100 shrink-0" />
-                                                                )}
-                                                            </button>
-
-                                                            {/* Botón % + Recargos */}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => abrirModalRecargos(trip)}
-                                                                className={`flex items-center justify-center space-x-1 px-2 xl:px-2.5 py-1.5 rounded-xl font-bold text-[11px] xl:text-xs transition transform hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer ${tieneRecargos
-                                                                    ? 'bg-[#f97316] hover:bg-[#ea580c] active:bg-[#c2410c] text-white shadow-orange-500/25'
-                                                                    : 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-300 text-slate-700 border border-slate-200'
-                                                                    }`}
-                                                                title="Gestionar conceptos de recargos extraordinarios"
-                                                            >
-                                                                <span>% + Recargos</span>
-                                                                {tieneRecargos && (
-                                                                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white text-orange-600 font-extrabold text-[10px]">
-                                                                        {cantRecargos}
-                                                                    </span>
-                                                                )}
-                                                            </button>
-
-                                                            {/* Suiche de Plancha de Retorno */}
-                                                            <div
-                                                                className="flex flex-col items-center justify-center pl-1 min-w-[54px]"
-                                                                title={
-                                                                    tienePlanchaAsignada
-                                                                        ? 'Plancha activa para este viaje (Click para editar plancha)'
-                                                                        : 'Activar para generar plancha de retorno a este viaje'
-                                                                }
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    role="switch"
-                                                                    aria-checked={tienePlanchaAsignada}
-                                                                    onClick={() => {
-                                                                        if (!tienePlanchaAsignada) {
-                                                                            abrirModalRetorno(trip);
-                                                                        } else {
-                                                                            const planchaAsociada = viajes.find(
-                                                                                (v) => v.esRetorno && v.idOrdenPadre === trip.idOrden
-                                                                            );
-                                                                            if (planchaAsociada) {
-                                                                                abrirModalEditarRetorno(planchaAsociada);
-                                                                            }
-                                                                        }
-                                                                    }}
-                                                                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30 ${tienePlanchaAsignada ? 'bg-[#059669]' : 'bg-slate-300 hover:bg-slate-400'
+                                                                    onClick={() => toggleGrupoContraido(grupo.groupId)}
+                                                                    className={`mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${estaContraido
+                                                                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs hover:bg-emerald-700'
+                                                                        : isGroupHovered
+                                                                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                                                            : 'bg-emerald-50 text-emerald-700 border-emerald-200/90 hover:bg-emerald-100/80'
                                                                         }`}
+                                                                    title={
+                                                                        estaContraido
+                                                                            ? `Expandir ${grupo.planchas.length} ${grupo.planchas.length === 1 ? 'plancha' : 'planchas'}: ${grupo.planchas.map((p) => p.viaje.nroTransporte).join(', ')}`
+                                                                            : 'Contraer planchas de este viaje'
+                                                                    }
+                                                                >
+                                                                    {estaContraido ? (
+                                                                        <ChevronRight className="w-3 h-3 shrink-0" />
+                                                                    ) : (
+                                                                        <ChevronDown className="w-3 h-3 shrink-0" />
+                                                                    )}
+                                                                    <span>
+                                                                        {grupo.planchas.length}{' '}
+                                                                        {grupo.planchas.length === 1 ? 'Plancha' : 'Planchas'}
+                                                                    </span>
+                                                                </button>
+                                                            ) : (
+                                                                <div className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                                                    <span>Viaje</span>
+                                                                </div>
+                                                            )}
+                                                        </td>
+
+                                                        {/* 2. Nº GUÍA / TRANSPORTE */}
+                                                        <td className="py-3.5 px-2.5 xl:px-3.5 align-middle whitespace-nowrap">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="font-black text-slate-900 tracking-tight text-[13px] tabular-nums">
+                                                                    {trip.nroTransporte}
+                                                                </span>
+                                                            </div>
+                                                            <div className="text-[10px] text-slate-500 font-medium mt-0.5 tabular-nums">
+                                                                Flete:{' '}
+                                                                <strong className="text-slate-800 font-bold">
+                                                                    ${trip.fleteBase.toFixed(2)}
+                                                                </strong>
+                                                            </div>
+                                                            {tienePlanchasEnGrupo && estaContraido && (
+                                                                <div
+                                                                    className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-[10px] font-bold text-emerald-700 tabular-nums"
+                                                                    title={`Planchas vinculadas: ${grupo.planchas.map((p) => `${p.viaje.nroTransporte} ($${p.viaje.fleteBase.toFixed(2)})`).join(' • ')}`}
+                                                                >
+                                                                    <CornerDownRight className="w-2.5 h-2.5 shrink-0" />
+                                                                    <span>
+                                                                        +${grupo.totalFletePlanchas.toFixed(2)} en planchas
+                                                                    </span>
+                                                                </div>
+                                                            )}
+                                                            {tieneAnticipoBase && (
+                                                                <div className="text-[10px] text-teal-700 font-semibold mt-0.5 tabular-nums">
+                                                                    Anticipo:{' '}
+                                                                    <strong className="font-extrabold">
+                                                                        {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
+                                                                        {Number(trip.montoAnticipoConductor).toLocaleString('es-VE', {
+                                                                            minimumFractionDigits: 2,
+                                                                            maximumFractionDigits: 2,
+                                                                        })}
+                                                                    </strong>
+                                                                </div>
+                                                            )}
+                                                            {tieneGasoil && (
+                                                                <div className="text-[10px] text-amber-700 font-semibold mt-0.5 tabular-nums">
+                                                                    Gasoil:{' '}
+                                                                    <strong className="font-extrabold">
+                                                                        {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
+                                                                        {Number(trip.montoGasoil).toLocaleString('es-VE', {
+                                                                            minimumFractionDigits: 2,
+                                                                            maximumFractionDigits: 2,
+                                                                        })}
+                                                                    </strong>
+                                                                </div>
+                                                            )}
+                                                            {esFacturado && (
+                                                                <div
+                                                                    className="inline-flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md font-bold mt-1"
+                                                                    title={[
+                                                                        trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado',
+                                                                        trip.nroFactura ? `Fact. #${trip.nroFactura}` : null,
+                                                                        fechaFacturacionLegible ? `el ${fechaFacturacionLegible}` : null,
+                                                                    ]
+                                                                        .filter(Boolean)
+                                                                        .join(' • ')}
+                                                                >
+                                                                    <Receipt className="w-2.5 h-2.5 shrink-0" />
+                                                                    <span>
+                                                                        {trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado'}
+                                                                        {trip.nroFactura ? ` #${trip.nroFactura}` : ''}
+                                                                        {fechaFacturacionLegible ? ` • ${fechaFacturacionLegible}` : ''}
+                                                                    </span>
+                                                                </div>
+                                                            )}
+                                                        </td>
+
+                                                        {/* 3. RUTA (ORIGEN — DESTINO) */}
+                                                        <td className="py-2.5 px-2.5 xl:px-3.5 align-middle max-w-[175px] xl:max-w-[235px]">
+                                                            <div className="relative pl-3.5 space-y-1">
+                                                                {/* Línea vertical conectora origen -> destino */}
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="absolute left-[3px] top-[7px] bottom-[10px] w-px bg-slate-200"
+                                                                />
+                                                                {/* Origen */}
+                                                                <div className="relative flex items-center leading-tight" title={`[${trip.origenCodigo}] ${trip.origenNombre}`}>
+                                                                    <span className="absolute -left-3.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white shrink-0" />
+                                                                    <span className="font-bold text-slate-800 text-[11px] xl:text-xs truncate">
+                                                                        {trip.origenNombre}
+                                                                    </span>
+                                                                </div>
+
+                                                                {/* Destino */}
+                                                                <div className="relative flex items-center leading-tight" title={`[${trip.destinoCodigo}] ${trip.destinoNombre}`}>
+                                                                    <span className="absolute -left-3.5 h-2 w-2 rounded-full border-2 border-slate-400 bg-white shrink-0" />
+                                                                    <span className="text-slate-600 text-[11px] xl:text-xs font-medium truncate">
+                                                                        {trip.destinoNombre}
+                                                                    </span>
+                                                                </div>
+
+                                                                {/* Cliente en naranja suave y limpio */}
+                                                                {trip.clienteNombre && (
+                                                                    <div
+                                                                        className="text-[10px] font-semibold text-orange-500/90 truncate leading-none pt-0.5 capitalize"
+                                                                        title={trip.clienteNombre}
+                                                                    >
+                                                                        {trip.clienteNombre.toLowerCase()}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </td>
+
+                                                        {/* 4. RECURSOS (MACK / BATEA) */}
+                                                        <td className="py-3.5 px-2.5 xl:px-3.5 align-middle max-w-[145px] xl:max-w-[185px]">
+                                                            <div
+                                                                onClick={() => abrirModalRecursos(trip)}
+                                                                className="group cursor-pointer p-1.5 -m-1.5 rounded-xl hover:bg-slate-100/90 transition"
+                                                                title="Click para reasignar unidad Mack o Batea"
+                                                            >
+                                                                <div className="flex items-center space-x-1.5 font-bold text-slate-800 text-[11px] xl:text-xs group-hover:text-orange-600 transition">
+                                                                    <Truck className="w-3.5 h-3.5 text-slate-500 group-hover:text-orange-500 shrink-0" />
+                                                                    <span className="truncate">{trip.vehiculoMotrizNombre}</span>
+                                                                </div>
+                                                                <div className="text-[10px] text-slate-500 font-medium mt-0.5 truncate pl-5">
+                                                                    {trip.acopladoNombre}
+                                                                </div>
+                                                            </div>
+                                                        </td>
+
+                                                        {/* 5. CONDUCTOR ASIGNADO */}
+                                                        <td className="py-3.5 px-2.5 xl:px-3.5 align-middle max-w-[145px] xl:max-w-[185px]">
+                                                            <div className="flex items-center space-x-2">
+                                                                <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200/90 text-slate-700 font-black text-[10px] flex items-center justify-center shrink-0">
+                                                                    {trip.conductorIniciales}
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <div className="font-bold text-slate-800 text-[11px] xl:text-xs truncate" title={trip.conductorNombre}>
+                                                                        {trip.conductorNombre}
+                                                                    </div>
+                                                                    <div className="flex items-center space-x-1 text-[10px] text-slate-500 font-medium">
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                                                        <span className="truncate">{trip.conductorEstado}</span>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+
+                                                        {/* 6. GUÍA FÍSICA */}
+                                                        <td className="py-3.5 px-2 xl:px-3 align-middle text-center whitespace-nowrap">
+                                                            <div className="flex flex-col items-center justify-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleFisico(trip.idOrden, trip.fisico)}
+                                                                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-violet-500/30 ${trip.fisico ? 'bg-violet-600' : 'bg-slate-300'
+                                                                        }`}
+                                                                    role="switch"
+                                                                    aria-checked={trip.fisico}
+                                                                    title={trip.fisico ? 'Guía física en archivo/recibida' : 'Pendiente de entrega de guía física'}
                                                                 >
                                                                     <span
                                                                         aria-hidden="true"
-                                                                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${tienePlanchaAsignada ? 'translate-x-4' : 'translate-x-0'
+                                                                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${trip.fisico ? 'translate-x-4' : 'translate-x-0'
                                                                             }`}
                                                                     />
                                                                 </button>
+
                                                                 <span
-                                                                    className={`text-[9px] font-bold select-none leading-tight mt-0.5 ${tienePlanchaAsignada ? 'text-[#0b6641]' : 'text-slate-400'
+                                                                    className={`text-[9px] xl:text-[10px] font-bold select-none leading-tight px-1.5 py-0.2 rounded-full ${trip.fisico
+                                                                        ? 'bg-violet-100/90 text-violet-700 border border-violet-200/80'
+                                                                        : 'text-slate-400'
                                                                         }`}
                                                                 >
-                                                                    Plancha
+                                                                    {trip.fisico ? 'Recibido' : 'Pendiente'}
                                                                 </span>
                                                             </div>
-                                                        </div>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        );
-                                    })
-                                )}
-                            </tbody>
+                                                        </td>
+
+                                                        {/* 7. ACCIONES RÁPIDAS DEL VIAJE */}
+                                                        <td className="py-3.5 px-2.5 xl:px-3.5 align-middle text-right whitespace-nowrap">
+                                                            <div className="flex items-center justify-end space-x-1 xl:space-x-1.5">
+                                                                {/* Icono Asignar Factura / Marcar viaje como Facturado */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => abrirModalFactura(trip)}
+                                                                    className={`inline-flex items-center justify-center p-1 rounded-lg transition cursor-pointer ${esFacturado
+                                                                        ? 'text-indigo-700 bg-indigo-100 hover:bg-indigo-200/80 border border-indigo-200/90'
+                                                                        : 'text-slate-400 hover:text-indigo-700 hover:bg-indigo-50'
+                                                                        }`}
+                                                                    title={
+                                                                        esFacturado
+                                                                            ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
+                                                                            : 'Asignar factura y marcar viaje como Facturado'
+                                                                    }
+                                                                >
+                                                                    <Receipt className="w-3.5 h-3.5" />
+                                                                </button>
+
+                                                                {/* Icono Reasignar recursos de flota (Mack y Batea) */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => abrirModalRecursos(trip)}
+                                                                    className="hidden sm:inline-flex p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                                                                    title="Reasignar recursos de flota (Mack y Batea)"
+                                                                >
+                                                                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                                                                </button>
+
+                                                                {/* Icono de Mensajes / Notas rápidas */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const obs = trip.observaciones || 'Sin observaciones registradas.';
+                                                                        mostrarToast(`Nota Guía ${trip.nroTransporte}: ${obs}`, 'info');
+                                                                    }}
+                                                                    className="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
+                                                                    title="Ver observaciones del viaje"
+                                                                >
+                                                                    <MessageSquare className="w-3.5 h-3.5" />
+                                                                </button>
+
+                                                                {/* Botón Anticipo */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => abrirModalAnticipo(trip)}
+                                                                    className={`flex items-center justify-center space-x-1 px-2 xl:px-2.5 py-1.5 rounded-xl font-bold text-[11px] xl:text-xs transition transform hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer ${tieneAnticipo
+                                                                        ? 'bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white shadow-teal-600/25'
+                                                                        : 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-300 text-slate-700 border border-slate-200'
+                                                                        }`}
+                                                                    title={
+                                                                        tieneAnticipo
+                                                                            ? `Anticipo: ${trip.monedaAnticipo === 'USD' ? '$' : 'Bs.'} ${Number(trip.montoAnticipoConductor || 0).toFixed(2)}${tieneGasoil ? ` | Gasoil: ${trip.monedaAnticipo === 'USD' ? '$' : 'Bs.'} ${Number(trip.montoGasoil || 0).toFixed(2)}` : ''}`
+                                                                            : 'Registrar anticipo transferido al conductor'
+                                                                    }
+                                                                >
+                                                                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                                                                    <span>Anticipo</span>
+                                                                    {tieneAnticipo && (
+                                                                        <Check className="w-3 h-3 stroke-[3] text-teal-100 shrink-0" />
+                                                                    )}
+                                                                </button>
+
+                                                                {/* Botón % + Recargos */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => abrirModalRecargos(trip)}
+                                                                    className={`flex items-center justify-center space-x-1 px-2 xl:px-2.5 py-1.5 rounded-xl font-bold text-[11px] xl:text-xs transition transform hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer ${tieneRecargos
+                                                                        ? 'bg-[#f97316] hover:bg-[#ea580c] active:bg-[#c2410c] text-white shadow-orange-500/25'
+                                                                        : 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-300 text-slate-700 border border-slate-200'
+                                                                        }`}
+                                                                    title="Gestionar conceptos de recargos extraordinarios"
+                                                                >
+                                                                    <span>% + Recargos</span>
+                                                                    {tieneRecargos && (
+                                                                        <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white text-orange-600 font-extrabold text-[10px]">
+                                                                            {cantRecargos}
+                                                                        </span>
+                                                                    )}
+                                                                </button>
+
+                                                                {/* Suiche de Plancha de Retorno */}
+                                                                <div
+                                                                    className="flex flex-col items-center justify-center pl-1 min-w-[54px]"
+                                                                    title={
+                                                                        tienePlanchaAsignada
+                                                                            ? 'Plancha activa para este viaje (Click para editar plancha)'
+                                                                            : 'Activar para generar plancha de retorno a este viaje'
+                                                                    }
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        role="switch"
+                                                                        aria-checked={tienePlanchaAsignada}
+                                                                        onClick={() => {
+                                                                            if (!tienePlanchaAsignada) {
+                                                                                abrirModalRetorno(trip);
+                                                                            } else {
+                                                                                const planchaAsociada = viajes.find(
+                                                                                    (v) => v.esRetorno && v.idOrdenPadre === trip.idOrden
+                                                                                );
+                                                                                if (planchaAsociada) {
+                                                                                    abrirModalEditarRetorno(planchaAsociada);
+                                                                                }
+                                                                            }
+                                                                        }}
+                                                                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30 ${tienePlanchaAsignada ? 'bg-[#059669]' : 'bg-slate-300 hover:bg-slate-400'
+                                                                            }`}
+                                                                    >
+                                                                        <span
+                                                                            aria-hidden="true"
+                                                                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${tienePlanchaAsignada ? 'translate-x-4' : 'translate-x-0'
+                                                                                }`}
+                                                                        />
+                                                                    </button>
+                                                                    <span
+                                                                        className={`text-[9px] font-bold select-none leading-tight mt-0.5 ${tienePlanchaAsignada ? 'text-[#0b6641]' : 'text-slate-400'
+                                                                            }`}
+                                                                    >
+                                                                        Plancha
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })()}
+
+                                            {/* ================================================= */}
+                                            {/* SUB-FILAS ANIDADAS: PLANCHAS DEL VIAJE            */}
+                                            {/* ================================================= */}
+                                            {!estaContraido &&
+                                                grupo.planchas.map((pl, plIdx) => {
+                                                    const trip = pl.viaje;
+                                                    const esUltimaPlancha = plIdx === grupo.planchas.length - 1;
+                                                    const tieneAnticipoBase = Number(trip.montoAnticipoConductor || 0) > 0;
+                                                    const tieneGasoil = Number(trip.montoGasoil || 0) > 0;
+                                                    const esFacturado =
+                                                        trip.estadoFacturacion === 'Facturado' ||
+                                                        trip.estadoFacturacion === 'Cobrado';
+                                                    const fechaFacturacionLegible = trip.fechaFacturacion
+                                                        ? formatearFechaHora(trip.fechaFacturacion).fecha
+                                                        : '';
+                                                    const tieneHijaAdicional = viajes.some(
+                                                        (v) => v.esRetorno && v.idOrdenPadre === trip.idOrden
+                                                    );
+                                                    const planchasDelPadre = trip.idOrdenPadre
+                                                        ? viajes.filter((v) => v.esRetorno && v.idOrdenPadre === trip.idOrdenPadre)
+                                                        : [];
+                                                    const llevaPlanchaAdicional =
+                                                        pl.esAdicional || tieneHijaAdicional || planchasDelPadre.length > 1;
+
+                                                    // Comparar unidad y conductor contra el viaje padre para detectar cambios rápidos
+                                                    const mismoVehiculo = Boolean(
+                                                        parentTrip &&
+                                                        trip.vehiculoMotrizNombre === parentTrip.vehiculoMotrizNombre &&
+                                                        trip.acopladoNombre === parentTrip.acopladoNombre
+                                                    );
+                                                    const mismoConductor = Boolean(
+                                                        parentTrip && trip.conductorNombre === parentTrip.conductorNombre
+                                                    );
+
+                                                    const planchaBgClass = trip.fisico
+                                                        ? isGroupHovered
+                                                            ? 'bg-gradient-to-r from-emerald-100/75 via-emerald-50/55 to-violet-100/65'
+                                                            : 'bg-gradient-to-r from-[#eafaf2] via-[#f4f7fb] to-[#f4effd]'
+                                                        : pl.esAdicional
+                                                            ? isGroupHovered
+                                                                ? 'bg-teal-100/55'
+                                                                : 'bg-[#eef9fa]'
+                                                            : isGroupHovered
+                                                                ? 'bg-emerald-100/55'
+                                                                : 'bg-[#f2fbf7]';
+
+                                                    return (
+                                                        <tr
+                                                            key={trip.idOrden}
+                                                            className={`transition-colors duration-150 ${pl.esHuerfana ? '' : 'border-t border-dashed border-emerald-200/90'} ${planchaBgClass}`}
+                                                        >
+                                                            {/* 1. FECHA / CONECTOR DE ÁRBOL JERÁRQUICO */}
+                                                            <td className={`relative py-0 pr-2.5 xl:pr-3.5 align-middle whitespace-nowrap ${pl.esHuerfana ? 'pl-4' : 'pl-8'}`}>
+                                                                {/* Riel lateral izquierdo continuo que une Padre + Planchas */}
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`absolute left-0 w-[3.5px] transition-colors duration-150 ${pl.esHuerfana
+                                                                        ? 'inset-y-1.5 rounded-full'
+                                                                        : esUltimaPlancha
+                                                                            ? 'top-0 bottom-1.5 rounded-b-full'
+                                                                            : 'top-0 bottom-0'
+                                                                        } ${pl.esAdicional
+                                                                            ? isGroupHovered
+                                                                                ? 'bg-teal-600'
+                                                                                : 'bg-teal-500'
+                                                                            : isGroupHovered
+                                                                                ? 'bg-emerald-600'
+                                                                                : 'bg-emerald-500'
+                                                                        }`}
+                                                                />
+
+                                                                {/* Conector geométrico tipo árbol (├─ para intermedia, ╰─ para última) */}
+                                                                {!pl.esHuerfana && (
+                                                                    <>
+                                                                        {!esUltimaPlancha && (
+                                                                            <span
+                                                                                aria-hidden="true"
+                                                                                className={`absolute left-[14px] top-0 bottom-0 w-[2px] transition-colors ${isGroupHovered ? 'bg-emerald-500' : 'bg-emerald-300'}`}
+                                                                            />
+                                                                        )}
+                                                                        <span
+                                                                            aria-hidden="true"
+                                                                            className={`absolute left-[14px] top-0 h-1/2 w-3 border-l-2 border-b-2 rounded-bl-lg transition-colors ${pl.esAdicional
+                                                                                ? isGroupHovered
+                                                                                    ? 'border-teal-600'
+                                                                                    : 'border-teal-400'
+                                                                                : isGroupHovered
+                                                                                    ? 'border-emerald-600'
+                                                                                    : 'border-emerald-400'
+                                                                                }`}
+                                                                        />
+                                                                    </>
+                                                                )}
+
+                                                                <div className="flex items-center gap-1.5">
+                                                                    {pl.esHuerfana && (
+                                                                        <CornerDownRight className={`w-3.5 h-3.5 shrink-0 stroke-[2.5] ${pl.esAdicional ? 'text-teal-600' : 'text-emerald-600'}`} />
+                                                                    )}
+                                                                    <div>
+                                                                        <div className={`font-bold text-[11px] leading-tight ${pl.esAdicional ? 'text-teal-950' : 'text-emerald-950'}`}>
+                                                                            {trip.fecha}
+                                                                        </div>
+                                                                        <div className={`text-[9px] font-extrabold uppercase tracking-wider mt-0.5 ${pl.esAdicional ? 'text-teal-700' : 'text-emerald-700/85'}`}>
+                                                                            {pl.esAdicional
+                                                                                ? 'Doble Plancha'
+                                                                                : pl.totalEnGrupo > 1
+                                                                                    ? `Retorno #${pl.ordenEnGrupo}`
+                                                                                    : 'Retorno'}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 2. Nº GUÍA / BADGE PLANCHA + VÍNCULO EXPLÍCITO AL VIAJE PADRE */}
+                                                            <td className="py-0 px-2.5 xl:px-3.5 align-middle whitespace-nowrap">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className={`px-1.5 py-0.5 rounded-md text-white font-black text-[9px] tracking-wide uppercase shadow-2xs ${pl.esAdicional ? 'bg-teal-700' : 'bg-emerald-600'}`}>
+                                                                        {pl.esAdicional
+                                                                            ? 'Plancha +2'
+                                                                            : pl.totalEnGrupo > 1
+                                                                                ? `Plancha ${pl.ordenEnGrupo}`
+                                                                                : 'Plancha'}
+                                                                    </span>
+                                                                    <span className="font-black text-slate-900 tracking-tight text-xs tabular-nums">
+                                                                        {trip.nroTransporte}
+                                                                    </span>
+                                                                </div>
+
+                                                                {/* Etiqueta explícita del viaje al que corresponde esta plancha */}
+                                                                {pl.padreDirecto && (
+                                                                    <div
+                                                                        className={`inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${pl.esHuerfana
+                                                                            ? 'bg-amber-50/95 border-amber-200/90 text-amber-800'
+                                                                            : pl.esAdicional
+                                                                                ? 'bg-white/90 border-teal-200/80 text-teal-800'
+                                                                                : 'bg-white/90 border-emerald-200/80 text-emerald-800'
+                                                                            }`}
+                                                                        title={
+                                                                            pl.esHuerfana
+                                                                                ? `Plancha correspondiente al viaje ${pl.padreDirecto.nroTransporte} (${pl.padreDirecto.origenNombre} — ${pl.padreDirecto.destinoNombre})`
+                                                                                : `Asociada al viaje principal ${pl.padreDirecto.nroTransporte}`
+                                                                        }
+                                                                    >
+                                                                        <Link2 className={`w-2.5 h-2.5 shrink-0 ${pl.esHuerfana ? 'text-amber-600' : pl.esAdicional ? 'text-teal-500' : 'text-emerald-500'}`} />
+                                                                        <span>
+                                                                            Viaje{' '}
+                                                                            <strong className="font-extrabold tabular-nums">
+                                                                                {pl.padreDirecto.nroTransporte}
+                                                                            </strong>
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+
+                                                                <div className="text-[10px] text-slate-500 font-medium mt-0.5 tabular-nums">
+                                                                    Flete:{' '}
+                                                                    <strong className="text-slate-800 font-bold">
+                                                                        ${trip.fleteBase.toFixed(2)}
+                                                                    </strong>
+                                                                </div>
+                                                                {tieneAnticipoBase && (
+                                                                    <div className="text-[10px] text-teal-700 font-semibold mt-0.5 tabular-nums">
+                                                                        Anticipo:{' '}
+                                                                        <strong className="font-extrabold">
+                                                                            {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
+                                                                            {Number(trip.montoAnticipoConductor).toLocaleString('es-VE', {
+                                                                                minimumFractionDigits: 2,
+                                                                                maximumFractionDigits: 2,
+                                                                            })}
+                                                                        </strong>
+                                                                    </div>
+                                                                )}
+                                                                {tieneGasoil && (
+                                                                    <div className="text-[10px] text-amber-700 font-semibold mt-0.5 tabular-nums">
+                                                                        Gasoil:{' '}
+                                                                        <strong className="font-extrabold">
+                                                                            {trip.monedaAnticipo === 'USD' ? '$' : 'Bs. '}
+                                                                            {Number(trip.montoGasoil).toLocaleString('es-VE', {
+                                                                                minimumFractionDigits: 2,
+                                                                                maximumFractionDigits: 2,
+                                                                            })}
+                                                                        </strong>
+                                                                    </div>
+                                                                )}
+                                                                {esFacturado && (
+                                                                    <div
+                                                                        className="inline-flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md font-bold mt-1"
+                                                                        title={[
+                                                                            trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado',
+                                                                            trip.nroFactura ? `Fact. #${trip.nroFactura}` : null,
+                                                                            fechaFacturacionLegible ? `el ${fechaFacturacionLegible}` : null,
+                                                                        ]
+                                                                            .filter(Boolean)
+                                                                            .join(' • ')}
+                                                                    >
+                                                                        <Receipt className="w-2.5 h-2.5 shrink-0" />
+                                                                        <span>
+                                                                            {trip.estadoFacturacion === 'Cobrado' ? 'Cobrado' : 'Facturado'}
+                                                                            {trip.nroFactura ? ` #${trip.nroFactura}` : ''}
+                                                                            {fechaFacturacionLegible ? ` • ${fechaFacturacionLegible}` : ''}
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            {/* 3. RUTA DE RETORNO */}
+                                                            <td className="py-0 px-2.5 xl:px-3.5 align-middle max-w-[175px] xl:max-w-[235px]">
+                                                                <div className="relative pl-4 space-y-0.5">
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="absolute left-[4.5px] top-[7px] bottom-[7px] border-l border-dashed border-emerald-400/80"
+                                                                    />
+                                                                    {/* Origen de la plancha */}
+                                                                    <div className="relative flex items-center gap-1 leading-tight" title={`Salida plancha: [${trip.origenCodigo}] ${trip.origenNombre}`}>
+                                                                        <span className={`absolute -left-4 h-2 w-2 rounded-full ring-2 ring-emerald-50 shrink-0 ${pl.esAdicional ? 'bg-teal-500' : 'bg-emerald-500'}`} />
+                                                                        <span className="font-semibold text-emerald-950 text-[11px] truncate">
+                                                                            {trip.origenNombre}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    {/* Destino de retorno */}
+                                                                    <div className="relative flex items-center gap-1 leading-tight" title={`Regreso plancha: [${trip.destinoCodigo}] ${trip.destinoNombre}`}>
+                                                                        <span className={`absolute -left-4 h-2 w-2 rounded-full border-2 bg-white shrink-0 ${pl.esAdicional ? 'border-teal-600' : 'border-emerald-600'}`} />
+                                                                        <Repeat2 className={`w-2.5 h-2.5 shrink-0 ${pl.esAdicional ? 'text-teal-600' : 'text-emerald-600'}`} />
+                                                                        <span className="text-slate-600 text-[11px] font-medium truncate">
+                                                                            {trip.destinoNombre}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 4. RECURSOS (MACK / BATEA) CON DETECCIÓN DE CAMBIO RESPECTO AL VIAJE */}
+                                                            <td className="py-0 px-2.5 xl:px-3.5 align-middle max-w-[145px] xl:max-w-[185px]">
+                                                                <div
+                                                                    onClick={() => abrirModalRecursos(trip)}
+                                                                    className="group cursor-pointer p-1 -m-1 rounded-xl hover:bg-white/80 transition"
+                                                                    title="Click para reasignar unidad Mack o Batea de esta plancha"
+                                                                >
+                                                                    <div className={`flex items-center space-x-1 text-[11px] group-hover:text-orange-600 transition ${mismoVehiculo ? 'font-semibold text-slate-600' : 'font-bold text-slate-800'}`}>
+                                                                        <Truck className={`w-3 h-3 shrink-0 group-hover:text-orange-500 ${mismoVehiculo ? 'text-emerald-600/70' : 'text-amber-600'}`} />
+                                                                        <span className="truncate">{trip.vehiculoMotrizNombre}</span>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-1.5 mt-0.5 pl-4">
+                                                                        <span className="text-[10px] text-slate-500 font-medium truncate">
+                                                                            {trip.acopladoNombre}
+                                                                        </span>
+                                                                        {parentTrip && !mismoVehiculo && (
+                                                                            <span
+                                                                                className="shrink-0 px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[8px] font-extrabold uppercase tracking-wide"
+                                                                                title="Unidad diferente a la del viaje principal"
+                                                                            >
+                                                                                Cambio
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 5. CONDUCTOR CON DETECCIÓN DE CAMBIO RESPECTO AL VIAJE */}
+                                                            <td className="py-0 px-2.5 xl:px-3.5 align-middle max-w-[145px] xl:max-w-[185px]">
+                                                                <div className="flex items-center space-x-2">
+                                                                    <div
+                                                                        className={`w-6 h-6 rounded-full font-black text-[9px] flex items-center justify-center shrink-0 border ${mismoConductor
+                                                                            ? 'bg-emerald-100/90 text-emerald-800 border-emerald-200/80'
+                                                                            : parentTrip
+                                                                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                                                                : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                                                            }`}
+                                                                    >
+                                                                        {trip.conductorIniciales}
+                                                                    </div>
+                                                                    <div className="min-w-0">
+                                                                        <div className={`text-[11px] truncate ${mismoConductor ? 'font-semibold text-slate-600' : 'font-bold text-slate-800'}`} title={trip.conductorNombre}>
+                                                                            {trip.conductorNombre}
+                                                                        </div>
+                                                                        <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium">
+                                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                                                            <span className="truncate">{trip.conductorEstado}</span>
+                                                                            {parentTrip && !mismoConductor && (
+                                                                                <span
+                                                                                    className="shrink-0 px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[8px] font-extrabold uppercase"
+                                                                                    title="Conductor diferente al del viaje principal"
+                                                                                >
+                                                                                    Otro
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 6. GUÍA FÍSICA DE LA PLANCHA */}
+                                                            <td className="py-0 px-2 xl:px-3 align-middle text-center whitespace-nowrap">
+                                                                <div className="flex flex-col items-center justify-center gap-1">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleToggleFisico(trip.idOrden, trip.fisico)}
+                                                                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-violet-500/30 ${trip.fisico ? 'bg-violet-600' : 'bg-slate-300'
+                                                                            }`}
+                                                                        role="switch"
+                                                                        aria-checked={trip.fisico}
+                                                                        title={trip.fisico ? 'Guía física en archivo/recibida' : 'Pendiente de entrega de guía física'}
+                                                                    >
+                                                                        <span
+                                                                            aria-hidden="true"
+                                                                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${trip.fisico ? 'translate-x-4' : 'translate-x-0'
+                                                                                }`}
+                                                                        />
+                                                                    </button>
+
+                                                                    <span
+                                                                        className={`text-[9px] xl:text-[10px] font-bold select-none leading-tight px-1.5 py-0.2 rounded-full ${trip.fisico
+                                                                            ? 'bg-violet-100/90 text-violet-700 border border-violet-200/80'
+                                                                            : 'text-slate-400'
+                                                                            }`}
+                                                                    >
+                                                                        {trip.fisico ? 'Recibido' : 'Pendiente'}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 7. ACCIONES RÁPIDAS DE LA PLANCHA */}
+                                                            <td className="py-0 px-2.5 xl:px-3.5 align-middle text-right whitespace-nowrap">
+                                                                <div className={`inline-flex items-center justify-end gap-1.5 bg-white/95 rounded-xl px-2 py-1 shadow-2xs border ${pl.esAdicional ? 'border-teal-200/90' : 'border-emerald-200/90'}`}>
+                                                                    {/* Icono Facturar plancha */}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => abrirModalFactura(trip)}
+                                                                        className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition transform hover:scale-105 active:scale-95 cursor-pointer ${esFacturado
+                                                                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                                                            : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 border-transparent hover:border-indigo-200/80'
+                                                                            }`}
+                                                                        title={
+                                                                            esFacturado
+                                                                                ? `Facturado${trip.nroFactura ? ` (Fact. #${trip.nroFactura})` : ''} el ${fechaFacturacionLegible || 'Sin fecha'} — Click para modificar facturación`
+                                                                                : 'Asignar factura y marcar plancha como Facturada'
+                                                                        }
+                                                                    >
+                                                                        <Receipt className="w-3.5 h-3.5" />
+                                                                    </button>
+
+                                                                    {/* Icono Ver observaciones de la plancha */}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const obs = (trip.observaciones || '')
+                                                                                .replace(/^\[RETORNO_DE:[^\]]+\]\s*/i, '')
+                                                                                .trim() || 'Sin observaciones registradas.';
+                                                                            mostrarToast(`Nota Guía ${trip.nroTransporte}: ${obs}`, 'info');
+                                                                        }}
+                                                                        className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
+                                                                        title="Ver observaciones de la plancha"
+                                                                    >
+                                                                        <MessageSquare className="w-3.5 h-3.5" />
+                                                                    </button>
+
+                                                                    {/* Icono Editar Plancha */}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => abrirModalEditarRetorno(trip)}
+                                                                        className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 hover:bg-emerald-100 border border-emerald-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
+                                                                        title={`Editar datos de la plancha ${trip.nroTransporte}`}
+                                                                    >
+                                                                        <Pencil className="w-3.5 h-3.5 stroke-[2.2]" />
+                                                                    </button>
+
+                                                                    {/* Icono Plancha Adicional (+) */}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => abrirModalPlanchaAdicional(trip)}
+                                                                        className={`inline-flex items-center justify-center gap-0.5 h-7 px-2 rounded-lg font-bold text-[10px] border transition transform hover:scale-105 active:scale-95 cursor-pointer ${llevaPlanchaAdicional
+                                                                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                                                                            : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-slate-200 hover:border-emerald-300'
+                                                                            }`}
+                                                                        title={
+                                                                            llevaPlanchaAdicional
+                                                                                ? `Lleva plancha adicional registrada — Click para agregar otra o ver bitácora (${trip.observaciones || ''})`
+                                                                                : 'Agregar plancha adicional (Doble Plancha)'
+                                                                        }
+                                                                    >
+                                                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                                                        {llevaPlanchaAdicional && (
+                                                                            <span className="text-[9px] font-extrabold leading-none">
+                                                                                2da
+                                                                            </span>
+                                                                        )}
+                                                                    </button>
+
+                                                                    {/* Icono Eliminar Plancha (solo si no está facturada) */}
+                                                                    {!esFacturado && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => abrirModalEliminarPlancha(trip)}
+                                                                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 hover:text-rose-700 bg-rose-50/70 hover:bg-rose-100 border border-rose-200/80 transition transform hover:scale-105 active:scale-95 cursor-pointer"
+                                                                            title={`Eliminar plancha ${trip.nroTransporte}`}
+                                                                        >
+                                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                        </tbody>
+                                    );
+                                })
+                            )}
                         </table>
                     </div>
 
-                    {/* Pie de tabla con resumen y totalización de anticipos */}
+                    {/* Pie de tabla con resumen detallado de viajes, planchas y anticipos */}
                     <div className="bg-[#fafaf9] border-t border-slate-200/80 px-5 py-3 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span>
                                 Mostrando{' '}
-                                <strong className="text-slate-800 font-bold">
-                                    {viajesOrdenadosJerarquicos.length}
+                                <strong className="text-slate-900 font-bold tabular-nums">
+                                    {resumenFilasVisibles.cantViajes}
                                 </strong>{' '}
-                                de {viajes.length} viajes activos en tiempo real.
+                                {resumenFilasVisibles.cantViajes === 1 ? 'viaje' : 'viajes'} y{' '}
+                                <strong className="text-emerald-700 font-bold tabular-nums">
+                                    {resumenFilasVisibles.cantPlanchas}
+                                </strong>{' '}
+                                {resumenFilasVisibles.cantPlanchas === 1 ? 'plancha' : 'planchas'}{' '}
+                                <span className="text-slate-400">
+                                    ({resumenFilasVisibles.total} de {viajes.length} registros)
+                                </span>
                             </span>
                         </div>
 
@@ -2981,7 +3693,7 @@ export default function AsignacionRecursos() {
                                 <span className="font-semibold text-teal-800">
                                     Total Anticipos ({resumenAnticipos.cantidadConAnticipo} viajes):
                                 </span>
-                                <span className="font-black text-teal-950 text-xs sm:text-sm">
+                                <span className="font-black text-teal-950 text-xs sm:text-sm tabular-nums">
                                     {resumenAnticipos.totalUSD > 0 && resumenAnticipos.totalBs > 0
                                         ? `Bs. ${resumenAnticipos.totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $${resumenAnticipos.totalUSD.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
                                         : resumenAnticipos.totalUSD > 0
