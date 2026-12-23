@@ -31,7 +31,7 @@ import {
     nominasProcesosService,
     type NominaProceso,
     type NominaDeduccionItem,
-} from '../../services/nominasProcesosService';01
+} from '../../services/nominasProcesosService';
 import {
     rutasService,
     type RecargoGeneral,
@@ -54,6 +54,7 @@ export interface RegistroLiquidacionViaje {
     esEspecial?: boolean;
     nroTransporte: string;
     origenDestino: string;
+    distanciaKm?: number | null;
     clienteNombre?: string;
     porcentajeTab?: number;
     porcentaje241?: number;
@@ -69,7 +70,7 @@ export interface RegistroLiquidacionViaje {
     gExtras: number;
     detalleRecargos?: {
         viaticos: string[];
-        caletas: string[];
+        caletas: string[];,
         peajes: string[];
         gExtras: string[];
     };
@@ -413,6 +414,7 @@ function formatearRangoPeriodo(fechaInicio?: string, fechaFin?: string): string 
 
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const MAX_DIAS_TRAMO_VIAJE = 90;
+const KM_MINIMO_VIAJE_LARGO_DOMINGO = 400;
 
 function parseFechaDiaUtc(valor?: string | null): number {
     if (!valor) return 0;
@@ -513,6 +515,7 @@ function calcularDiasEnRuta(registros: RegistroLiquidacionViaje[]): {
     descansosTrabajados: number;
 } {
     const fechasEnRuta = new Set<number>();
+    const domingosTrabajados = new Set<number>();
 
     for (const r of registros) {
         const inicioViajeUtc =
@@ -527,6 +530,18 @@ function calcularDiasEnRuta(registros: RegistroLiquidacionViaje[]): {
         const finViajeUtc =
             finCandidatoUtc >= inicioViajeUtc ? finCandidatoUtc : inicioViajeUtc;
 
+        const diaSemanaInicio = new Date(inicioViajeUtc).getUTCDay(); // 0 = Dom, 6 = Sab
+        const kmViaje =
+            r.distanciaKm !== undefined && r.distanciaKm !== null
+                ? Number(r.distanciaKm)
+                : 0;
+        // Si el viaje inicia el sábado con kilometraje menor a 400 km, el conductor
+        // descarga el lunes (las plantas no descargan domingos ni feriados), por lo que
+        // ese domingo no se cuenta como descanso/feriado trabajado.
+        const esViajeCortoIniciadoSabado =
+            diaSemanaInicio === 6 &&
+            (!Number.isFinite(kmViaje) || kmViaje < KM_MINIMO_VIAJE_LARGO_DOMINGO);
+
         const finLimiteUtc = Math.min(
             finViajeUtc,
             inicioViajeUtc + MAX_DIAS_TRAMO_VIAJE * MS_POR_DIA,
@@ -537,22 +552,19 @@ function calcularDiasEnRuta(registros: RegistroLiquidacionViaje[]): {
             diaUtc += MS_POR_DIA
         ) {
             fechasEnRuta.add(diaUtc);
+
+            const diaSemana = new Date(diaUtc).getUTCDay(); // 0 = Domingo
+            if (diaSemana === 0 && !esViajeCortoIniciadoSabado) {
+                domingosTrabajados.add(diaUtc);
+            }
         }
     }
 
     const diasTrabajadosRuta = fechasEnRuta.size;
 
-    let domingosEnRuta = 0;
-    for (const diaUtc of fechasEnRuta) {
-        const diaSemana = new Date(diaUtc).getUTCDay(); // 0 = Domingo
-        if (diaSemana === 0) {
-            domingosEnRuta += 1;
-        }
-    }
-
-    // Solo si el conductor está en ruta o tiene viaje programado un domingo
-    // se contabiliza un día de descanso / feriado trabajado.
-    const descansosTrabajados = domingosEnRuta;
+    // Solo se contabiliza un día de descanso / feriado trabajado si el conductor
+    // está en ruta un domingo (viaje programado en domingo o viaje largo >= 400 km si inició sábado).
+    const descansosTrabajados = domingosTrabajados.size;
 
     return {
         diasTrabajadosRuta,
@@ -1049,6 +1061,15 @@ function transformarGuiasARegistros(
             3,
         );
 
+        const distanciaRaw =
+            g.ruta?.distanciaKm !== undefined && g.ruta?.distanciaKm !== null
+                ? Number(g.ruta.distanciaKm)
+                : null;
+        const distanciaKm =
+            distanciaRaw !== null && Number.isFinite(distanciaRaw)
+                ? distanciaRaw
+                : null;
+
         return {
             id: g.idOrden || `reg-${idx}`,
             idOrdenPadre,
@@ -1061,6 +1082,7 @@ function transformarGuiasARegistros(
             esEspecial: tieneBarco,
             nroTransporte: nro,
             origenDestino,
+            distanciaKm,
             clienteNombre,
             porcentajeTab,
             porcentaje241,
@@ -1562,9 +1584,9 @@ export default function NominaConductor() {
             procesoEfectivo?.fechaInicioP,
             procesoEfectivo?.fechaFinP,
         );
-        // Si el conductor tiene menos de 4 días en ruta, los Días de Descanso y Feriados son 0
+        // Si el conductor tiene menos de 3 días en ruta, los Días de Descanso y Feriados son 0
         const diasDescansoFeriados =
-            diasTrabajadosRuta < 4
+            diasTrabajadosRuta < 3
                 ? 0
                 : conteoPeriodo !== null
                     ? conteoPeriodo.diasDescanso
@@ -1639,9 +1661,9 @@ export default function NominaConductor() {
                     .trim()
                     .toLowerCase();
 
-                let montoBs = 0;
+                let montoBs: number;
                 let descripcion = descripcionBase;
-                let detalleTooltip = '';
+                let detalleTooltip: string;
 
                 if (
                     cedulaIniciaConE &&

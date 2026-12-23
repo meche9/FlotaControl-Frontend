@@ -2893,16 +2893,8 @@ export default function AsignacionRecursos() {
                                                     : '';
                                                 const tienePlanchaAsignada = padresConPlancha.has(trip.idOrden);
 
-                                                const rowBgClass = isGroupHovered && tienePlanchasEnGrupo
-                                                    ? trip.fisico
-                                                        ? 'bg-gradient-to-r from-emerald-50/45 via-white to-violet-50/55'
-                                                        : 'bg-emerald-50/30'
-                                                    : trip.fisico
-                                                        ? 'bg-violet-50/40 hover:bg-violet-50/65'
-                                                        : 'bg-white hover:bg-slate-50/80';
-
                                                 return (
-                                                    <tr className={`transition-colors duration-150 ${rowBgClass}`}>
+                                                    <tr className="bg-white transition-colors duration-150">
                                                         {/* 1. FECHA / TIPO + RIEL DE CONEXIÓN */}
                                                         <td className="relative py-3.5 pl-4 pr-2.5 xl:pr-3.5 align-middle whitespace-nowrap">
                                                             {/* Riel lateral izquierdo continuo */}
@@ -3356,10 +3348,7 @@ export default function AsignacionRecursos() {
                                                                         <CornerDownRight className={`w-3.5 h-3.5 shrink-0 stroke-[2.5] ${pl.esAdicional ? 'text-teal-600' : 'text-emerald-600'}`} />
                                                                     )}
                                                                     <div>
-                                                                        <div className={`font-bold text-[11px] leading-tight ${pl.esAdicional ? 'text-teal-950' : 'text-emerald-950'}`}>
-                                                                            {trip.fecha}
-                                                                        </div>
-                                                                        <div className={`text-[9px] font-extrabold uppercase tracking-wider mt-0.5 ${pl.esAdicional ? 'text-teal-700' : 'text-emerald-700/85'}`}>
+                                                                        <div className={`text-[9px] font-extrabold uppercase tracking-wider ${pl.esAdicional ? 'text-teal-700' : 'text-emerald-700/85'}`}>
                                                                             {pl.esAdicional
                                                                                 ? 'Doble Plancha'
                                                                                 : pl.totalEnGrupo > 1
