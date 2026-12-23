@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Truck,
   X,
-  Building2,
   ChevronDown,
   CircleDot,
   MapPin,
