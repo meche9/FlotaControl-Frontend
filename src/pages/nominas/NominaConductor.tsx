@@ -31,7 +31,7 @@ import {
     nominasProcesosService,
     type NominaProceso,
     type NominaDeduccionItem,
-} from '../../services/nominasProcesosService';01
+} from '../../services/nominasProcesosService';
 import {
     rutasService,
     type RecargoGeneral,
