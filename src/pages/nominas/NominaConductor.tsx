@@ -70,7 +70,7 @@ export interface RegistroLiquidacionViaje {
     gExtras: number;
     detalleRecargos?: {
         viaticos: string[];
-        caletas: string[];,
+        caletas: string[];
         peajes: string[];
         gExtras: string[];
     };
