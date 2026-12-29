@@ -67,6 +67,7 @@ export interface TripItem {
   colision: boolean;
   colisionDetalle?: ColisionDetalle | null;
   seleccionado?: boolean;
+  prioridad?: string | null;
   fisico?: boolean;
   registradoEnSesion?: boolean;
 }
@@ -116,6 +117,7 @@ export interface GuiaProgramada {
   fechaFacturacion?: string | null;
   nroFactura?: string | null;
   estadoOrden: string;
+  prioridad?: string | null;
   fisico: boolean;
   observaciones: string | null;
   cliente?: {
@@ -282,12 +284,14 @@ export const programacionService = {
     idConductor: string | null,
     idVehiculoMotriz?: string | null,
     idAcoplado?: string | null,
+    actualizarPrioridad?: boolean,
   ): Promise<GuiaProgramada> {
     const response = await api.patch<GuiaProgramada>('/schedules/asignar-conductor', {
       idOrden,
       idConductor,
       ...(idVehiculoMotriz !== undefined ? { idVehiculoMotriz } : {}),
       ...(idAcoplado !== undefined ? { idAcoplado } : {}),
+      ...(actualizarPrioridad !== undefined ? { actualizarPrioridad } : {}),
     });
     return response.data;
   },
@@ -392,18 +396,29 @@ export const programacionService = {
   /**
    * Libera todas las asignaciones programadas de un conductor.
    */
-  async liberarConductor(idConductor: string): Promise<{ count: number }> {
-    const response = await api.patch<{ count: number }>(`/schedules/liberar-conductor/${idConductor}`);
+  async liberarConductor(
+    idConductor: string,
+    actualizarPrioridad?: boolean,
+  ): Promise<{ count: number; prioridad?: string | null }> {
+    const response = await api.patch<{ count: number; prioridad?: string | null }>(
+      `/schedules/liberar-conductor/${idConductor}`,
+      actualizarPrioridad !== undefined ? { actualizarPrioridad } : undefined,
+    );
     return response.data;
   },
 
   /**
    * Actualiza las observaciones de una orden de viaje en guias_viajes.
    */
-  async actualizarObservacion(idOrden: string, observaciones: string | null): Promise<GuiaProgramada> {
+  async actualizarObservacion(
+    idOrden: string,
+    observaciones: string | null,
+    actualizarPrioridad?: boolean,
+  ): Promise<GuiaProgramada> {
     const response = await api.patch<GuiaProgramada>('/schedules/actualizar-observacion', {
       idOrden,
       observaciones,
+      ...(actualizarPrioridad !== undefined ? { actualizarPrioridad } : {}),
     });
     return response.data;
   },
@@ -411,10 +426,15 @@ export const programacionService = {
   /**
    * Actualiza el estado físico de una orden de viaje en guias_viajes (documento físico en mano / recibido).
    */
-  async actualizarFisico(idOrden: string, fisico: boolean): Promise<GuiaProgramada> {
+  async actualizarFisico(
+    idOrden: string,
+    fisico: boolean,
+    actualizarPrioridad?: boolean,
+  ): Promise<GuiaProgramada> {
     const response = await api.patch<GuiaProgramada>('/schedules/actualizar-fisico', {
       idOrden,
       fisico,
+      ...(actualizarPrioridad !== undefined ? { actualizarPrioridad } : {}),
     });
     return response.data;
   },
@@ -458,10 +478,15 @@ export const programacionService = {
   /**
    * Cancela una orden de viaje estableciendo estadoOrden a Cancelado y guardando observación.
    */
-  async cancelarViaje(idOrden: string, observacion?: string): Promise<GuiaProgramada> {
+  async cancelarViaje(
+    idOrden: string,
+    observacion?: string,
+    actualizarPrioridad?: boolean,
+  ): Promise<GuiaProgramada> {
     const response = await api.patch<GuiaProgramada>('/schedules/cancelar-viaje', {
       idOrden,
       observacion,
+      ...(actualizarPrioridad !== undefined ? { actualizarPrioridad } : {}),
     });
     return response.data;
   },

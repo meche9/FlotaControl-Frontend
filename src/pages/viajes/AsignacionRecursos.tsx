@@ -83,6 +83,7 @@ export interface ViajeFleteItem {
     estadoFacturacion: 'Sin_Facturar' | 'Facturado' | 'Cobrado' | string;
     fechaFacturacion?: string | null;
     nroFactura?: string | null;
+    prioridad: string | null;
     fisico: boolean;
     observaciones: string | null;
     guiasViajesRecargos: GuiaViajeRecargoItem[];
@@ -817,6 +818,7 @@ export default function AsignacionRecursos() {
                     estadoFacturacion: g.estadoFacturacion || 'Sin_Facturar',
                     fechaFacturacion: g.fechaFacturacion || null,
                     nroFactura: g.nroFactura || null,
+                    prioridad: g.prioridad ?? null,
                     fisico: Boolean(g.fisico),
                     observaciones: g.observaciones,
                     guiasViajesRecargos: g.guiasViajesRecargos || [],
@@ -961,7 +963,18 @@ export default function AsignacionRecursos() {
             return Number.POSITIVE_INFINITY;
         };
 
-        const compararPorFechaConductorYKm = (a: ViajeFleteItem, b: ViajeFleteItem) => {
+        const obtenerPrioridadMs = (prioridad?: string | null): number => {
+            if (!prioridad) return Number.POSITIVE_INFINITY;
+            const raw = String(prioridad).trim();
+            if (!raw) return Number.POSITIVE_INFINITY;
+            const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(raw)
+                ? raw.replace(/\s+/, 'T')
+                : raw;
+            const ts = Date.parse(normalized);
+            return Number.isFinite(ts) ? ts : Number.POSITIVE_INFINITY;
+        };
+
+        const compararPorFechaConductorPrioridadYKm = (a: ViajeFleteItem, b: ViajeFleteItem) => {
             const fechaA = (a.fechaISO || '').split(/[T\s]/)[0];
             const fechaB = (b.fechaISO || '').split(/[T\s]/)[0];
             const cmpFecha = fechaA.localeCompare(fechaB);
@@ -974,14 +987,23 @@ export default function AsignacionRecursos() {
             const cmpConductor = (a.conductorNombre || '').localeCompare(b.conductorNombre || '', 'es', { sensitivity: 'base' });
             if (cmpConductor !== 0) return cmpConductor;
 
+            if (!sinA && !sinB && a.idConductor && b.idConductor && a.idConductor !== b.idConductor) {
+                const cmpIdConductor = a.idConductor.localeCompare(b.idConductor);
+                if (cmpIdConductor !== 0) return cmpIdConductor;
+            }
+
+            const prioridadA = obtenerPrioridadMs(a.prioridad);
+            const prioridadB = obtenerPrioridadMs(b.prioridad);
+            if (prioridadA !== prioridadB) return prioridadA - prioridadB;
+
             const kmA = obtenerDistanciaKm(a);
             const kmB = obtenerDistanciaKm(b);
             if (kmA === kmB) return 0;
             return kmA - kmB;
         };
 
-        padres.sort(compararPorFechaConductorYKm);
-        retornosHuerfanos.sort(compararPorFechaConductorYKm);
+        padres.sort(compararPorFechaConductorPrioridadYKm);
+        retornosHuerfanos.sort(compararPorFechaConductorPrioridadYKm);
 
         interface PlanchaEnGrupo {
             viaje: ViajeFleteItem;
@@ -1005,7 +1027,12 @@ export default function AsignacionRecursos() {
             const retornos = (retornosPorPadre.get(p.idOrden) || []).slice().sort((a, b) => {
                 const esAdicA = (a.observaciones || '').includes('[PLANCHA_ADICIONAL') ? 1 : 0;
                 const esAdicB = (b.observaciones || '').includes('[PLANCHA_ADICIONAL') ? 1 : 0;
-                return esAdicA - esAdicB;
+                if (esAdicA !== esAdicB) return esAdicA - esAdicB;
+
+                const prioridadA = obtenerPrioridadMs(a.prioridad);
+                const prioridadB = obtenerPrioridadMs(b.prioridad);
+                if (prioridadA !== prioridadB) return prioridadA - prioridadB;
+                return 0;
             });
 
             const listaPlanchasPlanas: ViajeFleteItem[] = [];
@@ -1857,6 +1884,7 @@ export default function AsignacionRecursos() {
                     estadoFacturacion: respuestaBd.estadoFacturacion || 'Sin_Facturar',
                     fechaFacturacion: respuestaBd.fechaFacturacion || null,
                     nroFactura: respuestaBd.nroFactura || null,
+                    prioridad: respuestaBd.prioridad ?? viajeSeleccionadoRetorno.prioridad ?? null,
                     fisico: false,
                     observaciones: respuestaBd.observaciones,
                     guiasViajesRecargos: [],
@@ -1900,6 +1928,7 @@ export default function AsignacionRecursos() {
                     estadoFacturacion: 'Sin_Facturar',
                     fechaFacturacion: null,
                     nroFactura: null,
+                    prioridad: viajeSeleccionadoRetorno.prioridad ?? null,
                     fisico: false,
                     observaciones: `[RETORNO_DE:${viajeSeleccionadoRetorno.idOrden}] ${obsBitacoraFinal}`,
                     guiasViajesRecargos: [],
@@ -1966,8 +1995,9 @@ export default function AsignacionRecursos() {
                 ? `${condObj.nombres} ${condObj.apellidos}`
                 : viajeSeleccionadoRecursos.conductorNombre;
 
+            let guiaActualizada: GuiaProgramada | null = null;
             if (!viajeSeleccionadoRecursos.idOrden.startsWith('mock-')) {
-                await programacionService.asignarRecursos({
+                guiaActualizada = await programacionService.asignarRecursos({
                     idOrden: viajeSeleccionadoRecursos.idOrden,
                     idVehiculoMotriz: selVehiculoMotriz || null,
                     idAcoplado: selAcoplado || null,
@@ -1985,6 +2015,7 @@ export default function AsignacionRecursos() {
                             idAcoplado: selAcoplado || null,
                             acopladoNombre: nombreBatea,
                             idConductor: selConductor || null,
+                            prioridad: guiaActualizada ? (guiaActualizada.prioridad ?? null) : v.prioridad,
                             conductorNombre: nombreChofer,
                             conductorIniciales: obtenerIniciales(nombreChofer),
                             conductorCedula: condObj?.cedulaIdentidad ?? v.conductorCedula,

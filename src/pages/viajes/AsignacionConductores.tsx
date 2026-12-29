@@ -72,6 +72,7 @@ export interface ViajeAsignacion {
   autoGuardar?: boolean;
   observaciones?: string | null;
   estadoOrden?: string;
+  prioridad?: string | null;
   fisico?: boolean;
 }
 
@@ -252,6 +253,7 @@ function mapGuiaToViaje(g: GuiaProgramada): ViajeAsignacion {
     autoGuardar: true,
     observaciones,
     estadoOrden: g.estadoOrden || 'Programado',
+    prioridad: g.prioridad ?? null,
     fisico: Boolean(g.fisico),
   };
 }
@@ -572,11 +574,21 @@ export default function AsignacionConductores() {
         viaje.id,
         viaje.conductorId || null,
         idVehiculoMotriz,
-        idAcoplado
+        idAcoplado,
+        true
       );
 
+      let prioridadFinal = guiaActualizada?.prioridad ?? null;
+
       if (viaje.observaciones !== undefined) {
-        await programacionService.actualizarObservacion(viaje.id, viaje.observaciones || null);
+        const guiaObs = await programacionService.actualizarObservacion(
+          viaje.id,
+          viaje.observaciones || null,
+          true
+        );
+        if (guiaObs?.prioridad) {
+          prioridadFinal = guiaObs.prioridad;
+        }
       }
 
       setViajes((prev) =>
@@ -587,6 +599,7 @@ export default function AsignacionConductores() {
               conductorIdEnBD: viaje.conductorId || null,
               idVehiculoMotriz: guiaActualizada?.idVehiculoMotriz ?? idVehiculoMotriz,
               idAcoplado: guiaActualizada?.idAcoplado ?? idAcoplado,
+              prioridad: prioridadFinal ?? v.prioridad ?? null,
             }
             : v
         )
@@ -613,7 +626,16 @@ export default function AsignacionConductores() {
     );
 
     try {
-      await programacionService.actualizarFisico(viaje.id, nuevoValor);
+      const guiaActualizada = await programacionService.actualizarFisico(viaje.id, nuevoValor, true);
+      if (guiaActualizada?.prioridad) {
+        setViajes((prev) =>
+          prev.map((v) =>
+            v.id === viaje.id
+              ? { ...v, fisico: nuevoValor, prioridad: guiaActualizada.prioridad ?? v.prioridad ?? null }
+              : v
+          )
+        );
+      }
       mostrarToast(
         nuevoValor
           ? `Guía TR-${viaje.nroTransporte} marcada como FÍSICO recibido.`
@@ -648,7 +670,11 @@ export default function AsignacionConductores() {
 
     setCancelandoViaje(true);
     try {
-      const guiaActualizada = await programacionService.cancelarViaje(viajeParaCancelar.id, motivoCancelacion.trim());
+      const guiaActualizada = await programacionService.cancelarViaje(
+        viajeParaCancelar.id,
+        motivoCancelacion.trim(),
+        true
+      );
 
       const obsMotivo = motivoCancelacion.trim();
       const obsFinal = guiaActualizada?.observaciones || (
@@ -669,6 +695,7 @@ export default function AsignacionConductores() {
               conductorIdEnBD: null,
               idVehiculoMotriz: null,
               idAcoplado: null,
+              prioridad: guiaActualizada?.prioridad ?? v.prioridad ?? null,
             }
             : v
         )
@@ -691,6 +718,9 @@ export default function AsignacionConductores() {
   // Liberar todos los viajes de un conductor
   const liberarTodosDeConductor = async (conductorId: string) => {
     const chofer = conductores.find((c) => c.id === conductorId);
+    const idsLiberados = new Set(
+      viajes.filter((v) => v.conductorId === conductorId).map((v) => v.id)
+    );
     setGuiasPanel((prev) => prev.filter((g) => g.conductorId !== conductorId));
     setViajes((prev) =>
       prev.map((v) =>
@@ -702,7 +732,14 @@ export default function AsignacionConductores() {
     mostrarToast(`Se liberaron los viajes asignados a ${chofer?.nombre || 'el conductor'}.`);
 
     try {
-      await programacionService.liberarConductor(conductorId);
+      const res = await programacionService.liberarConductor(conductorId, true);
+      if (res?.prioridad) {
+        setViajes((prev) =>
+          prev.map((v) =>
+            idsLiberados.has(v.id) ? { ...v, prioridad: res.prioridad ?? v.prioridad ?? null } : v
+          )
+        );
+      }
     } catch (err) {
       console.error('Error liberando conductor en backend:', err);
     }
@@ -2381,7 +2418,16 @@ export default function AsignacionConductores() {
                     prev.map((v) => (v.id === vId ? { ...v, observaciones: nuevaObs } : v))
                   );
                   try {
-                    await programacionService.actualizarObservacion(vId, nuevaObs);
+                    const guiaActualizada = await programacionService.actualizarObservacion(vId, nuevaObs, true);
+                    if (guiaActualizada?.prioridad) {
+                      setViajes((prev) =>
+                        prev.map((v) =>
+                          v.id === vId
+                            ? { ...v, observaciones: nuevaObs, prioridad: guiaActualizada.prioridad ?? v.prioridad ?? null }
+                            : v
+                        )
+                      );
+                    }
                     mostrarToast('Observación del viaje actualizada exitosamente en BD.');
                   } catch {
                     mostrarToast('Observación actualizada en la consola.');

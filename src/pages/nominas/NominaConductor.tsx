@@ -50,6 +50,7 @@ export interface RegistroLiquidacionViaje {
     fechaProgramadaCargaRaw?: string;
     fechaEntregaEstimadaRaw?: string | null;
     fechaEntregaRealRaw?: string | null;
+    prioridad?: string | null;
     tipo: 'VIAJE' | 'PLANCHA';
     esEspecial?: boolean;
     nroTransporte: string;
@@ -70,7 +71,7 @@ export interface RegistroLiquidacionViaje {
     gExtras: number;
     detalleRecargos?: {
         viaticos: string[];
-        caletas: string[];,
+        caletas: string[];
         peajes: string[];
         gExtras: string[];
     };
@@ -632,6 +633,17 @@ function extraerOrigenDestinoPartes(origenDestino: string): {
     };
 }
 
+function obtenerPrioridadMs(prioridad?: string | null): number {
+    if (!prioridad) return Number.POSITIVE_INFINITY;
+    const raw = String(prioridad).trim();
+    if (!raw) return Number.POSITIVE_INFINITY;
+    const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(raw)
+        ? raw.replace(/\s+/, 'T')
+        : raw;
+    const ts = Date.parse(normalized);
+    return Number.isFinite(ts) ? ts : Number.POSITIVE_INFINITY;
+}
+
 function ordenarRegistrosPorFechaYTipo(
     registros: RegistroLiquidacionViaje[],
 ): RegistroLiquidacionViaje[] {
@@ -646,7 +658,7 @@ function ordenarRegistrosPorFechaYTipo(
         }
     }
 
-    const compararFecha = (
+    const compararFechaPrioridadYKm = (
         a: RegistroLiquidacionViaje,
         b: RegistroLiquidacionViaje,
     ) => {
@@ -658,11 +670,30 @@ function ordenarRegistrosPorFechaYTipo(
             b.fecha,
             b.fechaProgramadaCargaRaw,
         );
-        return fechaA - fechaB;
+        if (fechaA !== fechaB) return fechaA - fechaB;
+
+        const prioridadA = obtenerPrioridadMs(a.prioridad);
+        const prioridadB = obtenerPrioridadMs(b.prioridad);
+        if (prioridadA !== prioridadB) return prioridadA - prioridadB;
+
+        const kmA =
+            a.distanciaKm !== undefined &&
+                a.distanciaKm !== null &&
+                Number.isFinite(a.distanciaKm)
+                ? a.distanciaKm
+                : Number.POSITIVE_INFINITY;
+        const kmB =
+            b.distanciaKm !== undefined &&
+                b.distanciaKm !== null &&
+                Number.isFinite(b.distanciaKm)
+                ? b.distanciaKm
+                : Number.POSITIVE_INFINITY;
+        if (kmA === kmB) return 0;
+        return kmA - kmB;
     };
 
-    viajes.sort(compararFecha);
-    planchas.sort(compararFecha);
+    viajes.sort(compararFechaPrioridadYKm);
+    planchas.sort(compararFechaPrioridadYKm);
 
     const planchasPorPadre = new Map<string, RegistroLiquidacionViaje[]>();
     const planchasAsignadas = new Set<string>();
@@ -759,7 +790,7 @@ function ordenarRegistrosPorFechaYTipo(
                 ? 1
                 : 0;
             if (esAdicA !== esAdicB) return esAdicA - esAdicB;
-            return compararFecha(a, b);
+            return compararFechaPrioridadYKm(a, b);
         });
 
         for (const h of hijos) {
@@ -775,13 +806,9 @@ function ordenarRegistrosPorFechaYTipo(
     let idxSuelta = 0;
 
     for (const v of viajes) {
-        const fechaV = parseFechaOrdenable(v.fecha, v.fechaProgramadaCargaRaw);
         while (
             idxSuelta < planchasSueltas.length &&
-            parseFechaOrdenable(
-                planchasSueltas[idxSuelta].fecha,
-                planchasSueltas[idxSuelta].fechaProgramadaCargaRaw,
-            ) < fechaV
+            compararFechaPrioridadYKm(planchasSueltas[idxSuelta], v) < 0
         ) {
             resultado.push(planchasSueltas[idxSuelta]);
             idxSuelta++;
@@ -1078,6 +1105,7 @@ function transformarGuiasARegistros(
             fechaProgramadaCargaRaw: g.fechaProgramadaCarga,
             fechaEntregaEstimadaRaw: g.fechaEntregaEstimada ?? null,
             fechaEntregaRealRaw: g.fechaEntregaReal ?? null,
+            prioridad: g.prioridad ?? null,
             tipo: (esPlancha ? 'PLANCHA' : 'VIAJE') as 'VIAJE' | 'PLANCHA',
             esEspecial: tieneBarco,
             nroTransporte: nro,
